@@ -78,6 +78,7 @@ export interface Dict {
   clip_shorts_unit: string;
   clip_rank_btn: string;
   clip_open_studio: string;
+  clip_upload_btn: string;
   verify_eyebrow: string;
   verify_title: string;
   verify_sub: string;
@@ -172,6 +173,7 @@ export const DICTIONARIES: Record<Locale, Dict> = {
     clip_shorts_unit: "shorts",
     clip_rank_btn: "Rank hooks",
     clip_open_studio: "Open in Live Studio",
+    clip_upload_btn: "Upload local video",
     verify_eyebrow: "Solana Devnet",
     verify_title: "Check an export seal on-chain.",
     verify_sub: "Drop a project JSON or paste a Devnet Memo signature to confirm the SHA-256 hash matches the timeline revision.",
@@ -264,6 +266,7 @@ export const DICTIONARIES: Record<Locale, Dict> = {
     clip_shorts_unit: "short",
     clip_rank_btn: "Urutkan hook",
     clip_open_studio: "Buka di Studio Live",
+    clip_upload_btn: "Unggah video lokal",
     verify_eyebrow: "Solana Devnet",
     verify_title: "Periksa segel ekspor di rantai.",
     verify_sub: "Pilih file ekspor atau tempel signature Memo Devnet untuk mencocokkan hash SHA-256 revisi timeline.",
@@ -352,6 +355,7 @@ export const DICTIONARIES: Record<Locale, Dict> = {
     clip_shorts_unit: "shorts",
     clip_rank_btn: "Ordenar",
     clip_open_studio: "Abrir en Estudio",
+    clip_upload_btn: "Subir video local",
     verify_eyebrow: "Solana Devnet",
     verify_title: "Verifica un sello en cadena.",
     verify_sub: "Pega una firma Memo de Devnet o selecciona un archivo local para validar su SHA-256.",
@@ -440,6 +444,7 @@ export const DICTIONARIES: Record<Locale, Dict> = {
     clip_shorts_unit: "本",
     clip_rank_btn: "フック評価",
     clip_open_studio: "スタジオで開く",
+    clip_upload_btn: "ローカル動画を選択",
     verify_eyebrow: "Solana Devnet",
     verify_title: "エクスポート署名を検証。",
     verify_sub: "Devnet Memo署名またはローカルファイルのSHA-256を照合します。",
@@ -528,6 +533,7 @@ export const DICTIONARIES: Record<Locale, Dict> = {
     clip_shorts_unit: "Shorts",
     clip_rank_btn: "Hooks bewerten",
     clip_open_studio: "Im Studio offnen",
+    clip_upload_btn: "Lokales Video laden",
     verify_eyebrow: "Solana Devnet",
     verify_title: "Export-Siegel on-chain prufen.",
     verify_sub: "Devnet-Memo-Signatur einfugen oder lokale Datei per SHA-256 abgleichen.",

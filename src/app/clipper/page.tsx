@@ -1,13 +1,13 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Scissors, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, Film, Scissors, Sparkles, Upload } from "lucide-react";
 import { BrandMark } from "@/components/BrandMark";
 import { createStarterProject } from "@/lib/engine/sample-project";
 import { generateShortCandidates } from "@/lib/engine/automation";
-import { CaptionLook, ShortCandidate } from "@/lib/engine/types";
+import { CaptionLook, MediaAsset, ShortCandidate, genId } from "@/lib/engine/types";
 import { LanguageSwitcher, useLocale } from "@/lib/i18n/LocaleProvider";
 
 export default function ClipperPage() {
@@ -22,11 +22,63 @@ export default function ClipperPage() {
   });
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [opening, setOpening] = useState(false);
+  const [localAsset, setLocalAsset] = useState<MediaAsset | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const buildClipperProject = (assetOverride?: MediaAsset | null) => {
+    const starter = createStarterProject(
+      "clipper_local",
+      assetOverride ? assetOverride.name : sourceUrl ? "Imported Video Shorts" : "Clipper Session",
+    );
+    if (assetOverride) {
+      starter.assets = [assetOverride];
+    }
+    return starter;
+  };
+
+  const handleLocalVideo = (file: File | undefined) => {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const probe = document.createElement("video");
+    probe.preload = "metadata";
+    probe.onloadedmetadata = () => {
+      const dur = Math.max(1, Number((probe.duration || 30).toFixed(2)));
+      const asset: MediaAsset = {
+        id: genId("asset"),
+        name: file.name,
+        kind: "video",
+        src: url,
+        duration: dur,
+        width: probe.videoWidth || 1920,
+        height: probe.videoHeight || 1080,
+        fps: 30,
+        hasAudio: true,
+        speaker: "Local Clip",
+        cameraLabel: "Local",
+        takes: 1,
+        waveform: Array.from({ length: 64 }, (_, i) => Number((0.25 + 0.65 * Math.abs(Math.sin(i * 0.35))).toFixed(2))),
+        transcript: [],
+        tags: ["upload"],
+        addedAt: Date.now(),
+      };
+      setLocalAsset(asset);
+      const proj = buildClipperProject(asset);
+      const next = generateShortCandidates(proj, { count, aspectRatio: "9:16", captionLook: look, assetId: asset.id });
+      setCandidates(next);
+      setSelected(new Set(next.slice(0, 3).map((s) => s.id)));
+    };
+    probe.src = url;
+  };
 
   const handleGenerate = (e: React.FormEvent) => {
     e.preventDefault();
-    const starter = createStarterProject("clipper_local", sourceUrl ? "Imported Video Shorts" : "Clipper Session");
-    const next = generateShortCandidates(starter, { count, aspectRatio: "9:16", captionLook: look });
+    const proj = buildClipperProject(localAsset);
+    const next = generateShortCandidates(proj, {
+      count,
+      aspectRatio: "9:16",
+      captionLook: look,
+      assetId: localAsset?.id,
+    });
     setCandidates(next);
     setSelected(new Set(next.slice(0, 3).map((s) => s.id)));
   };
@@ -90,7 +142,15 @@ export default function ClipperPage() {
           </button>
         </div>
 
-        <form onSubmit={handleGenerate} className="mb-8 grid grid-cols-1 gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-4 md:grid-cols-[1fr_140px_160px_auto]">
+        <input
+          ref={fileRef}
+          type="file"
+          accept="video/*"
+          className="hidden"
+          onChange={(e) => handleLocalVideo(e.target.files?.[0])}
+        />
+
+        <form onSubmit={handleGenerate} className="mb-4 grid grid-cols-1 gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-4 md:grid-cols-[1fr_auto_130px_145px_auto]">
           <input
             type="text"
             value={sourceUrl}
@@ -98,6 +158,14 @@ export default function ClipperPage() {
             placeholder={t("clip_url_placeholder")}
             className="min-h-12 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-base)] px-3 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none"
           />
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-base)] px-3.5 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent)]"
+          >
+            <Upload className="h-3.5 w-3.5 text-[var(--crew-logger)]" />
+            <span>{t("clip_upload_btn")}</span>
+          </button>
           <select
             value={count}
             onChange={(e) => setCount(Number(e.target.value))}
@@ -130,6 +198,15 @@ export default function ClipperPage() {
             {t("clip_rank_btn")}
           </button>
         </form>
+
+        {localAsset && (
+          <div className="mb-6 inline-flex items-center gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] px-3 py-1.5 font-mono text-xs text-[var(--ink-secondary)]">
+            <Film className="h-3.5 w-3.5 text-[var(--accent)]" />
+            <span className="text-[var(--ink-primary)]">{localAsset.name}</span>
+            <span>· {localAsset.duration.toFixed(1)}s</span>
+            <span>· {localAsset.width}x{localAsset.height}</span>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
           {candidates.map((sh) => {

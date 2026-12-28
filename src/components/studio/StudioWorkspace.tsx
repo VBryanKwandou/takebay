@@ -38,6 +38,10 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
   const mediaCache = useRef<Map<string, HTMLVideoElement | HTMLImageElement>>(new Map());
   const projectRef = useRef(project);
   projectRef.current = project;
+  const pendingOpsRef = useRef<ProjectOp[]>([]);
+  const pendingSummaryRef = useRef<string | undefined>(undefined);
+  const flushTimerRef = useRef<number | null>(null);
+  const inFlightRef = useRef(false);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -110,10 +114,13 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
     const onPayload = (ev: MessageEvent) => {
       try {
         const data = JSON.parse(ev.data) as { project?: TakebayProject; revision?: number };
-        if (data.project) {
-          setProject(data.project);
-          setSyncStatus("live");
+        if (!data.project) return;
+        const incomingRev = data.project.revision ?? 0;
+        if ((pendingOpsRef.current.length > 0 || inFlightRef.current) && incomingRev <= projectRef.current.revision) {
+          return;
         }
+        setProject(data.project);
+        setSyncStatus("live");
       } catch {
         // ignore parse error
       }
@@ -126,6 +133,43 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
     };
   }, [roomId]);
 
+  const flushPendingOps = useCallback(() => {
+    if (flushTimerRef.current !== null) {
+      window.clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+    if (!roomId || !writeToken || !pendingOpsRef.current.length || inFlightRef.current) return;
+    const batch = pendingOpsRef.current.splice(0, pendingOpsRef.current.length);
+    const summary = pendingSummaryRef.current;
+    pendingSummaryRef.current = undefined;
+    inFlightRef.current = true;
+    setSyncStatus("syncing");
+    void fetch(`/api/rooms/${roomId}/ops`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Write-Token": writeToken },
+      body: JSON.stringify({ ops: batch, actor: "human", agentName: "Studio", summary }),
+    })
+      .then((r) => {
+        if (r.ok) setSyncStatus("live");
+      })
+      .catch(() => setSyncStatus("local"))
+      .finally(() => {
+        inFlightRef.current = false;
+        if (pendingOpsRef.current.length > 0) {
+          flushTimerRef.current = window.setTimeout(() => flushPendingOps(), 180);
+        }
+      });
+  }, [roomId, writeToken]);
+
+  useEffect(() => {
+    return () => {
+      if (flushTimerRef.current !== null) {
+        window.clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const dispatchOps = useCallback(
     (ops: ProjectOp[], summary?: string) => {
       if (!ops.length) return;
@@ -137,19 +181,13 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
       if (summary) showToast(summary);
 
       if (roomId && writeToken) {
-        setSyncStatus("syncing");
-        void fetch(`/api/rooms/${roomId}/ops`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Write-Token": writeToken },
-          body: JSON.stringify({ ops, actor: "human", agentName: "Studio", summary }),
-        })
-          .then((r) => {
-            if (r.ok) setSyncStatus("live");
-          })
-          .catch(() => setSyncStatus("local"));
+        pendingOpsRef.current.push(...ops);
+        if (summary) pendingSummaryRef.current = summary;
+        if (flushTimerRef.current !== null) window.clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = window.setTimeout(() => flushPendingOps(), 180);
       }
     },
-    [roomId, writeToken, showToast],
+    [roomId, writeToken, showToast, flushPendingOps],
   );
 
   const handleUndo = useCallback(() => {

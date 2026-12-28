@@ -6,6 +6,8 @@ import {
   ChevronRight,
   Film,
   Layers,
+  Mic,
+  MicOff,
   Music,
   Play,
   Plus,
@@ -111,7 +113,61 @@ export function LeftDock({
   const [expandedStep, setExpandedStep] = useState<string | null>(null);
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
   const [transcriptAssetId, setTranscriptAssetId] = useState<string>(project.assets[0]?.id ?? "");
+  const [listening, setListening] = useState(false);
+  const [speechNotice, setSpeechNotice] = useState("");
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const toggleVoiceCommand = () => {
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+    type SpeechCtor = new () => {
+      lang: string;
+      interimResults: boolean;
+      maxAlternatives: number;
+      onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+      onerror: (() => void) | null;
+      onend: (() => void) | null;
+      start: () => void;
+      stop: () => void;
+    };
+    const w = window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpeechRecognition?: SpeechCtor };
+    const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!Ctor) {
+      setSpeechNotice("Speech API unavailable in this browser");
+      window.setTimeout(() => setSpeechNotice(""), 2800);
+      return;
+    }
+    const rec = new Ctor();
+    const docLang = (document.documentElement.lang || "en").toLowerCase();
+    rec.lang = docLang.startsWith("id") ? "id-ID" : "en-US";
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (ev) => {
+      const text = ev.results?.[0]?.[0]?.transcript?.trim();
+      if (text) {
+        setPrompt(text);
+        if (!commandBusy) {
+          onRunCommand(text);
+          setPrompt("");
+        }
+      }
+    };
+    rec.onerror = () => {
+      setListening(false);
+    };
+    rec.onend = () => {
+      setListening(false);
+      recognitionRef.current = null;
+    };
+    recognitionRef.current = rec;
+    setSpeechNotice("");
+    setListening(true);
+    rec.start();
+  };
 
   const seq = getActiveSequence(project);
   const selectedClip = seq.clips.find((c) => c.id === selectedClipId) ?? null;
@@ -716,14 +772,31 @@ export function LeftDock({
 
         {/* Bottom pinned Edit by Talking command box */}
         <form onSubmit={handleSubmit} className="shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-base)] p-2.5">
+          {speechNotice && (
+            <p className="mb-1.5 font-mono text-[10px] text-[var(--accent)]">{speechNotice}</p>
+          )}
           <div className="flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 focus-within:border-[var(--accent)]">
             <input
               type="text"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
-              placeholder="Edit by talking (e.g. cut fillers)"
+              placeholder={listening ? "Listening..." : "Edit by talking (e.g. cut fillers)"}
               className="h-8 min-w-0 flex-1 bg-transparent text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
             />
+            <button
+              type="button"
+              onClick={toggleVoiceCommand}
+              disabled={commandBusy}
+              aria-label={listening ? "Stop voice command" : "Start voice command"}
+              title={listening ? "Stop voice command" : "Voice edit by talking"}
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded border transition-colors ${
+                listening
+                  ? "border-[var(--danger)] bg-[var(--danger)] text-[#F2F0EA]"
+                  : "border-transparent text-[var(--ink-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--ink-primary)]"
+              } disabled:opacity-40`}
+            >
+              {listening ? <MicOff className="h-3 w-3" /> : <Mic className="h-3 w-3" />}
+            </button>
             <button
               type="submit"
               disabled={!prompt.trim() || commandBusy}

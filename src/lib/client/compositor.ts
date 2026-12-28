@@ -6,6 +6,7 @@ import {
   TimelineClip,
 } from "../engine/types";
 import { evaluateClipAtTime, getActiveSequence, getSequenceDuration } from "../engine/ops";
+import { synthesizeTrackPcm } from "../engine/music";
 
 const LUT_FILTERS: Record<ColorLut, string> = {
   none: "",
@@ -563,12 +564,68 @@ export async function renderSequenceToVideo(
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas 2D context unavailable");
 
-  const stream = canvas.captureStream(fps);
-  const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
-    ? "video/webm;codecs=vp9"
-    : MediaRecorder.isTypeSupported("video/webm;codecs=vp8")
-      ? "video/webm;codecs=vp8"
-      : "video/webm";
+  const canvasStream = canvas.captureStream(fps);
+  const audioClip = seq.clips.find(
+    (c) =>
+      c.kind === "audio" &&
+      !c.audio.muted &&
+      typeof c.src === "string" &&
+      c.src.startsWith("synth://"),
+  );
+
+  let audioCtx: AudioContext | null = null;
+  let audioSrc: AudioBufferSourceNode | null = null;
+  let stream: MediaStream = canvasStream;
+
+  const AC =
+    typeof window !== "undefined"
+      ? window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      : undefined;
+
+  if (audioClip?.src && AC) {
+    try {
+      audioCtx = new AC();
+      const trackId = audioClip.src.slice("synth://".length);
+      const pcm = synthesizeTrackPcm(trackId, audioCtx.sampleRate);
+      const buffer = audioCtx.createBuffer(2, pcm.left.length, audioCtx.sampleRate);
+      buffer.copyToChannel(pcm.left as Float32Array<ArrayBuffer>, 0);
+      buffer.copyToChannel(pcm.right as Float32Array<ArrayBuffer>, 1);
+
+      audioSrc = audioCtx.createBufferSource();
+      audioSrc.buffer = buffer;
+      audioSrc.loop = true;
+
+      const gain = audioCtx.createGain();
+      gain.gain.value = Math.max(0, Math.min(1, audioClip.audio.volume));
+
+      const dest = audioCtx.createMediaStreamDestination();
+      audioSrc.connect(gain);
+      gain.connect(dest);
+
+      stream = new MediaStream([
+        ...canvasStream.getVideoTracks(),
+        ...dest.stream.getAudioTracks(),
+      ]);
+    } catch {
+      if (audioCtx) {
+        void audioCtx.close();
+        audioCtx = null;
+      }
+      audioSrc = null;
+      stream = canvasStream;
+    }
+  }
+
+  const hasAudio = stream.getAudioTracks().length > 0;
+  const mime = hasAudio && MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus")
+    ? "video/webm;codecs=vp9,opus"
+    : hasAudio && MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")
+      ? "video/webm;codecs=vp8,opus"
+      : MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+        ? "video/webm;codecs=vp9"
+        : MediaRecorder.isTypeSupported("video/webm;codecs=vp8")
+          ? "video/webm;codecs=vp8"
+          : "video/webm";
 
   const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4_500_000 });
   const chunks: Blob[] = [];
@@ -581,21 +638,38 @@ export async function renderSequenceToVideo(
     recorder.onerror = () => reject(new Error("MediaRecorder failed"));
   });
 
-  recorder.start();
-  const totalFrames = Math.ceil(duration * fps);
-  const stepMs = 1000 / fps;
-
-  for (let i = 0; i <= totalFrames; i++) {
-    const t = i / fps;
-    renderSequenceFrame(ctx, w, h, { project, sequence: seq, timeSec: t });
-    if (options?.onProgress && i % 4 === 0) {
-      options.onProgress(Math.round((i / totalFrames) * 100));
+  try {
+    recorder.start();
+    if (audioSrc) {
+      audioSrc.start();
     }
-    await new Promise((r) => setTimeout(r, stepMs * 0.35));
-  }
+    const totalFrames = Math.ceil(duration * fps);
+    const stepMs = 1000 / fps;
+    const frameDelayMs = hasAudio ? stepMs : stepMs * 0.35;
 
-  recorder.stop();
-  const blob = await done;
-  options?.onProgress?.(100);
-  return { blob, mime, duration };
+    for (let i = 0; i <= totalFrames; i++) {
+      const t = i / fps;
+      renderSequenceFrame(ctx, w, h, { project, sequence: seq, timeSec: t });
+      if (options?.onProgress && i % 4 === 0) {
+        options.onProgress(Math.round((i / totalFrames) * 100));
+      }
+      await new Promise((r) => setTimeout(r, frameDelayMs));
+    }
+
+    recorder.stop();
+    const blob = await done;
+    options?.onProgress?.(100);
+    return { blob, mime, duration };
+  } finally {
+    if (audioSrc) {
+      try {
+        audioSrc.stop();
+      } catch {
+        // already stopped
+      }
+    }
+    if (audioCtx) {
+      void audioCtx.close();
+    }
+  }
 }
