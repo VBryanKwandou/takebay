@@ -31,6 +31,7 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
   const [commandBusy, setCommandBusy] = useState(false);
   const [toast, setToast] = useState<string>("");
   const [modal, setModal] = useState<"none" | "mcp" | "export" | "seal">("none");
+  const [mobilePane, setMobilePane] = useState<"timeline" | "crew" | "inspector">("timeline");
 
   const undoStack = useRef<TakebayProject[]>([]);
   const redoStack = useRef<TakebayProject[]>([]);
@@ -318,7 +319,8 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
         onOpenExport={() => setModal("export")}
       />
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      {/* Desktop CapCut 4-zone layout (md+) */}
+      <div className="hidden min-h-0 flex-1 overflow-hidden md:flex">
         <LeftDock
           project={project}
           selectedClipId={selectedClipId}
@@ -354,14 +356,96 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
         />
       </div>
 
-      <TimelinePanel
-        project={project}
-        playheadTime={playheadTime}
-        selectedClipId={selectedClipId}
-        onSeek={setPlayheadTime}
-        onSelectClip={setSelectedClipId}
-        onDispatch={dispatchOps}
-      />
+      <div className="hidden md:block">
+        <TimelinePanel
+          project={project}
+          playheadTime={playheadTime}
+          selectedClipId={selectedClipId}
+          onSeek={setPlayheadTime}
+          onSelectClip={setSelectedClipId}
+          onDispatch={dispatchOps}
+        />
+      </div>
+
+      {/* Compact mobile layout (< md): Live Canvas ALWAYS visible + 48px tab switcher */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:hidden">
+        <div className="flex h-[42%] min-h-[210px] shrink-0 flex-col border-b border-[var(--border-hairline)]">
+          <StagePlayer
+            project={project}
+            playheadTime={playheadTime}
+            duration={duration}
+            isPlaying={isPlaying}
+            muted={muted}
+            selectedClipId={selectedClipId}
+            mediaCache={mediaCache}
+            onTogglePlay={() => setIsPlaying((p) => !p)}
+            onToggleMute={() => setMuted((m) => !m)}
+            onSeek={setPlayheadTime}
+            onMoveSelectedOverlay={handleMoveSelectedOverlay}
+          />
+        </div>
+        <div className="grid h-12 shrink-0 grid-cols-3 border-b border-[var(--border-hairline)] bg-[var(--bg-base)]">
+          {(
+            [
+              ["timeline", "Timeline"],
+              ["crew", "Crew & Tools"],
+              ["inspector", "Inspector"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setMobilePane(id)}
+              className={`flex h-12 items-center justify-center border-b-2 text-xs font-semibold ${
+                mobilePane === id
+                  ? "border-[var(--accent)] text-[var(--ink-primary)]"
+                  : "border-transparent text-[var(--ink-muted)]"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          {mobilePane === "timeline" && (
+            <TimelinePanel
+              mobileMode
+              project={project}
+              playheadTime={playheadTime}
+              selectedClipId={selectedClipId}
+              onSeek={setPlayheadTime}
+              onSelectClip={setSelectedClipId}
+              onDispatch={dispatchOps}
+            />
+          )}
+          {mobilePane === "crew" && (
+            <LeftDock
+              mobileMode
+              project={project}
+              selectedClipId={selectedClipId}
+              playheadTime={playheadTime}
+              commandBusy={commandBusy}
+              onDispatch={dispatchOps}
+              onRunCommand={handleRunCommand}
+              onOpenShort={handleOpenShort}
+              onRegisterMediaElement={(id, el) => {
+                mediaCache.current.set(id, el);
+              }}
+            />
+          )}
+          {mobilePane === "inspector" && (
+            <InspectorPanel
+              mobileMode
+              project={project}
+              selectedClipId={selectedClipId}
+              playheadTime={playheadTime}
+              roomId={roomId}
+              writeToken={writeToken}
+              onDispatch={dispatchOps}
+            />
+          )}
+        </div>
+      </div>
 
       {toast && (
         <div

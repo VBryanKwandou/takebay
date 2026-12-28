@@ -31,6 +31,7 @@ interface TimelinePanelProps {
   project: TakebayProject;
   playheadTime: number;
   selectedClipId: string | null;
+  mobileMode?: boolean;
   onSeek: (timeSec: number) => void;
   onSelectClip: (clipId: string | null) => void;
   onDispatch: (ops: ProjectOp[], summary?: string) => void;
@@ -53,6 +54,7 @@ export function TimelinePanel({
   project,
   playheadTime,
   selectedClipId,
+  mobileMode,
   onSeek,
   onSelectClip,
   onDispatch,
@@ -142,7 +144,11 @@ export function TimelinePanel({
 
   return (
     <section
-      className="flex h-[272px] shrink-0 flex-col border-t border-[var(--border-hairline)] bg-[var(--bg-panel)]"
+      className={
+        mobileMode
+          ? "flex h-full min-h-0 w-full flex-col bg-[var(--bg-panel)]"
+          : "flex h-[272px] shrink-0 flex-col border-t border-[var(--border-hairline)] bg-[var(--bg-panel)]"
+      }
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerLeave={handlePointerUp}

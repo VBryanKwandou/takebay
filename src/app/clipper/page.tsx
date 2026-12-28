@@ -8,9 +8,10 @@ import { BrandMark } from "@/components/BrandMark";
 import { createStarterProject } from "@/lib/engine/sample-project";
 import { generateShortCandidates } from "@/lib/engine/automation";
 import { CaptionLook, ShortCandidate } from "@/lib/engine/types";
-import { LanguageSwitcher } from "@/lib/i18n/LocaleProvider";
+import { LanguageSwitcher, useLocale } from "@/lib/i18n/LocaleProvider";
 
 export default function ClipperPage() {
+  const { t } = useLocale();
   const router = useRouter();
   const [sourceUrl, setSourceUrl] = useState("");
   const [count, setCount] = useState(12);
@@ -61,9 +62,9 @@ export default function ClipperPage() {
           </div>
           <div className="flex items-center gap-2">
             <LanguageSwitcher />
-            <Link href="/" className="inline-flex h-8 items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2.5 text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]">
+            <Link href="/" className="inline-flex h-9 items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2.5 text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]">
               <ArrowLeft className="h-3.5 w-3.5" />
-              Home
+              {t("nav_home")}
             </Link>
           </div>
         </div>
@@ -72,19 +73,19 @@ export default function ClipperPage() {
       <main className="mx-auto max-w-[1200px] px-5 py-12">
         <div className="mb-8 flex flex-col justify-between gap-4 md:flex-row md:items-end">
           <div>
-            <p className="font-mono text-xs uppercase tracking-wider text-[var(--accent)]">Long-to-short engine</p>
-            <h1 className="mt-2 text-3xl font-bold tracking-tight">Pull up to 30 vertical shorts</h1>
+            <p className="font-mono text-xs uppercase tracking-wider text-[var(--accent)]">{t("clip_kicker")}</p>
+            <h1 className="mt-2 text-3xl font-bold tracking-tight">{t("clip_title")}</h1>
             <p className="mt-2 max-w-[60ch] text-sm text-[var(--ink-secondary)]">
-              Score hooks across multi-take dialogue, pick caption look, and push selected cuts directly into a live Studio room.
+              {t("clip_sub")}
             </p>
           </div>
           <button
             type="button"
             onClick={handleOpenStudio}
             disabled={opening}
-            className="inline-flex h-10 shrink-0 items-center gap-2 rounded-md bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
+            className="inline-flex min-h-12 shrink-0 items-center gap-2 rounded-md bg-[var(--accent)] px-5 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
           >
-            {opening ? "Creating room..." : `Open in Live Studio${selected.size ? ` (${selected.size})` : ""}`}
+            {opening ? t("mcp_creating") : `${t("clip_open_studio")}${selected.size ? ` (${selected.size})` : ""}`}
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
@@ -94,18 +95,18 @@ export default function ClipperPage() {
             type="text"
             value={sourceUrl}
             onChange={(e) => setSourceUrl(e.target.value)}
-            placeholder="Paste video URL or leave blank to use sample multi-take"
-            className="h-10 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-base)] px-3 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none"
+            placeholder={t("clip_url_placeholder")}
+            className="min-h-12 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-base)] px-3 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none"
           />
           <select
             value={count}
             onChange={(e) => setCount(Number(e.target.value))}
             aria-label="Target short count"
-            className="h-10 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-base)] px-3 font-mono text-xs text-[var(--ink-primary)]"
+            className="min-h-12 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-base)] px-3 font-mono text-xs text-[var(--ink-primary)]"
           >
             {[5, 10, 12, 20, 30].map((n) => (
               <option key={n} value={n}>
-                {n} shorts
+                {n} {t("clip_shorts_unit")}
               </option>
             ))}
           </select>
@@ -113,7 +114,7 @@ export default function ClipperPage() {
             value={look}
             onChange={(e) => setLook(e.target.value as CaptionLook)}
             aria-label="Caption style"
-            className="h-10 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-base)] px-3 font-mono text-xs text-[var(--ink-primary)]"
+            className="min-h-12 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-base)] px-3 font-mono text-xs text-[var(--ink-primary)]"
           >
             {["bold-pop", "karaoke", "clean", "boxed", "editorial"].map((lk) => (
               <option key={lk} value={lk}>
@@ -123,10 +124,10 @@ export default function ClipperPage() {
           </select>
           <button
             type="submit"
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent)]"
+            className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent)]"
           >
             <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
-            Rank hooks
+            {t("clip_rank_btn")}
           </button>
         </form>
 

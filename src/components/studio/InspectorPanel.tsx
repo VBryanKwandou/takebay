@@ -21,6 +21,7 @@ interface InspectorPanelProps {
   playheadTime: number;
   roomId: string | null;
   writeToken: string | null;
+  mobileMode?: boolean;
   onDispatch: (ops: ProjectOp[], summary?: string) => void;
 }
 
@@ -30,6 +31,7 @@ export function InspectorPanel({
   playheadTime,
   roomId,
   writeToken,
+  mobileMode,
   onDispatch,
 }: InspectorPanelProps) {
   const [tab, setTab] = useState<InspTab>("video");
@@ -106,7 +108,13 @@ export function InspectorPanel({
   };
 
   return (
-    <aside className="hidden w-[292px] shrink-0 flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-panel)] xl:flex">
+    <aside
+      className={
+        mobileMode
+          ? "flex h-full min-h-0 w-full flex-col bg-[var(--bg-panel)]"
+          : "hidden w-[292px] shrink-0 flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-panel)] xl:flex"
+      }
+    >
       <div className="flex h-9 shrink-0 items-center border-b border-[var(--border-hairline)] bg-[var(--bg-base)] px-1">
         {(["video", "color", "speed", "audio", "mcp"] as InspTab[]).map((t) => (
           <button

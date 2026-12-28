@@ -161,9 +161,9 @@ function drawProceduralScene(
     }
   }
 
-  // Camera HUD corner metadata (clean technical register marks)
-  const pad = Math.round(Math.min(w, h) * 0.045);
-  const fSize = Math.max(10, Math.round(Math.min(w, h) * 0.025));
+  // Camera HUD corner metadata (clean technical register marks with safe inset for scaled 9:16 crops)
+  const pad = Math.round(Math.min(w, h) * 0.065);
+  const fSize = Math.max(10, Math.round(Math.min(w, h) * 0.024));
   ctx.font = `600 ${fSize}px monospace`;
   ctx.textBaseline = "top";
   ctx.textAlign = "left";
@@ -227,16 +227,25 @@ function drawCaptionClip(
   }
   if (!phraseWords.length) return;
 
-  const baseFont = Math.max(16, Math.round((style.fontSize / 1080) * Math.min(w * 1.15, h)));
+  let baseFont = Math.max(15, Math.round((style.fontSize / 1080) * Math.min(w * 1.15, h)));
   const cy = h * style.y;
   ctx.save();
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
   ctx.font = `700 ${baseFont}px "Plus Jakarta Sans", system-ui, sans-serif`;
 
-  const gap = baseFont * 0.34;
-  const widths = phraseWords.map((pw) => ctx.measureText(pw.text).width);
-  const totalW = widths.reduce((a, b) => a + b, 0) + gap * (phraseWords.length - 1);
+  const maxCapWidth = w * 0.84;
+  let gap = baseFont * 0.34;
+  let widths = phraseWords.map((pw) => ctx.measureText(pw.text).width);
+  let totalW = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, phraseWords.length - 1);
+
+  if (totalW > maxCapWidth && totalW > 0) {
+    baseFont = Math.max(13, Math.floor(baseFont * (maxCapWidth / totalW)));
+    ctx.font = `700 ${baseFont}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    gap = baseFont * 0.3;
+    widths = phraseWords.map((pw) => ctx.measureText(pw.text).width);
+    totalW = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, phraseWords.length - 1);
+  }
   let x = (w - totalW) / 2;
 
   if (style.look === "boxed" || style.look === "editorial") {
@@ -287,29 +296,61 @@ function drawTextOverlay(
   ctx.globalAlpha = evalState.opacity;
 
   const title = clip.text || clip.name;
-  const fSize = Math.max(16, Math.round(Math.min(w, h) * 0.056));
-  ctx.font = `700 ${fSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+  const maxWidth = w * 0.8;
+  let fSize = Math.max(16, Math.round(Math.min(w, h) * 0.056));
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
-  const tw = ctx.measureText(title).width;
-  const padX = fSize * 0.55;
-  const padY = fSize * 0.32;
-  ctx.fillStyle = "rgba(9,10,12,0.82)";
-  ctx.strokeStyle = "rgba(229,164,40,0.65)";
+  const wrapTwoLines = (text: string, size: number): string[] => {
+    ctx.font = `700 ${size}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    if (ctx.measureText(text).width <= maxWidth) return [text];
+    const words = text.split(/\s+/).filter(Boolean);
+    if (words.length <= 1) return [text];
+    let bestSplit = 1;
+    let bestDiff = Infinity;
+    for (let i = 1; i < words.length; i++) {
+      const l1 = ctx.measureText(words.slice(0, i).join(" ")).width;
+      const l2 = ctx.measureText(words.slice(i).join(" ")).width;
+      const diff = Math.abs(l1 - l2);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestSplit = i;
+      }
+    }
+    return [words.slice(0, bestSplit).join(" "), words.slice(bestSplit).join(" ")];
+  };
+
+  let lines = wrapTwoLines(title, fSize);
+  const widestLine = () => Math.max(...lines.map((l) => ctx.measureText(l).width), 1);
+  while (widestLine() > maxWidth && fSize > 14) {
+    fSize -= 2;
+    lines = wrapTwoLines(title, fSize);
+  }
+
+  ctx.font = `700 ${fSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+  const lineHeight = fSize * 1.24;
+  const tw = widestLine();
+  const padX = Math.max(12, fSize * 0.5);
+  const padY = Math.max(8, fSize * 0.3);
+  const boxH = lines.length * lineHeight + padY * 2;
+  ctx.fillStyle = "rgba(9,10,12,0.84)";
+  ctx.strokeStyle = "rgba(229,164,40,0.7)";
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.roundRect(-tw / 2 - padX, -fSize * 0.5 - padY, tw + padX * 2, fSize + padY * 2, 8);
+  ctx.roundRect(-tw / 2 - padX, -boxH / 2, tw + padX * 2, boxH, 8);
   ctx.fill();
   ctx.stroke();
 
   ctx.fillStyle = "#F2F0EA";
-  ctx.fillText(title, 0, 0);
+  lines.forEach((line, idx) => {
+    const ly = -((lines.length - 1) * lineHeight) / 2 + idx * lineHeight;
+    ctx.fillText(line, 0, ly);
+  });
 
   if (clip.subtext) {
-    ctx.font = `600 ${Math.round(fSize * 0.36)}px "JetBrains Mono", monospace`;
+    ctx.font = `600 ${Math.max(11, Math.round(fSize * 0.36))}px "JetBrains Mono", monospace`;
     ctx.fillStyle = "#E5A428";
-    ctx.fillText(clip.subtext, 0, fSize * 0.95);
+    ctx.fillText(clip.subtext, 0, boxH / 2 + fSize * 0.58);
   }
   ctx.restore();
 }

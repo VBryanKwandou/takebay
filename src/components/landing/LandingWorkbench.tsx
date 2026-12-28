@@ -45,7 +45,7 @@ export function LandingWorkbench() {
             key={item.id}
             type="button"
             onClick={() => setTab(item.id)}
-            className={`shrink-0 border-b-2 px-4 py-2.5 text-xs font-semibold transition-colors ${
+            className={`min-h-11 shrink-0 border-b-2 px-4 py-2.5 text-xs font-semibold transition-colors ${
               tab === item.id
                 ? "border-[var(--accent)] text-[var(--ink-primary)]"
                 : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
@@ -61,25 +61,25 @@ export function LandingWorkbench() {
         {tab === "rough" && (
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             <div>
-              <h3 className="text-lg font-semibold text-[var(--ink-primary)]">Automated take logging and assembly</h3>
+              <h3 className="text-lg font-semibold text-[var(--ink-primary)]">{t("wb_rough_title")}</h3>
               <p className="mt-2 text-sm leading-relaxed text-[var(--ink-secondary)]">
-                Drop raw multi-take recordings. Logger indexes spoken words and camera angles, Director picks the strongest take, Editor cuts dead air, and Captioner syncs word-level subtitles onto T1.
+                {t("wb_rough_desc")}
               </p>
               <Link
                 href="/studio"
-                className="mt-5 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)] hover:underline"
+                className="mt-5 inline-flex min-h-11 items-center gap-1.5 text-xs font-semibold text-[var(--accent)] hover:underline"
               >
-                Open rough cut room
+                {t("wb_rough_cta")}
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
             <div className="space-y-2">
               {[
-                { role: "logger" as const, step: "S351.MOV", meta: "26s · 5 takes indexed" },
-                { role: "director" as const, step: "Picking take 5", meta: "Best hook pacing" },
-                { role: "editor" as const, step: "10 pieces cut", meta: "Removed 4 filler words" },
-                { role: "captioner" as const, step: "captions synced", meta: "bold-pop on T1" },
-                { role: "assistant" as const, step: "music ducked", meta: "Slate Pulse CC0 on A2" },
+                { role: "logger" as const, step: "S351.MOV", meta: "26s · 5 takes" },
+                { role: "director" as const, step: "Take 5", meta: "98/100" },
+                { role: "editor" as const, step: "10 cuts", meta: "-4 fillers" },
+                { role: "captioner" as const, step: "T1 captions", meta: "bold-pop" },
+                { role: "assistant" as const, step: "A2 ducking", meta: "Slate Pulse CC0" },
               ].map((row) => (
                 <div
                   key={row.step}
@@ -89,7 +89,7 @@ export function LandingWorkbench() {
                     <span className="h-2 w-2 rounded-full" style={{ backgroundColor: CREW_COLORS[row.role] }} />
                     <span className="text-xs font-medium text-[var(--ink-primary)]">{row.step}</span>
                   </div>
-                  <span className="font-mono text-[11px] text-[var(--ink-muted)]">{row.meta}</span>
+                  <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">{row.meta}</span>
                 </div>
               ))}
             </div>
@@ -99,15 +99,15 @@ export function LandingWorkbench() {
         {tab === "clipper" && (
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             <div>
-              <h3 className="text-lg font-semibold text-[var(--ink-primary)]">Up to 30 vertical shorts from one recording</h3>
+              <h3 className="text-lg font-semibold text-[var(--ink-primary)]">{t("wb_clip_title")}</h3>
               <p className="mt-2 text-sm leading-relaxed text-[var(--ink-secondary)]">
-                Rank long interviews, streams, or podcasts by hook score. Convert any candidate directly into a 9:16 sequence tab with framing, hook title, synced captions, and music bed.
+                {t("wb_clip_desc")}
               </p>
               <Link
                 href="/clipper"
-                className="mt-5 inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
+                className="mt-5 inline-flex min-h-12 items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
               >
-                Open AI Clipper
+                {t("wb_clip_cta")}
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
@@ -126,7 +126,7 @@ export function LandingWorkbench() {
                     <span className="font-semibold text-[var(--accent)] tabular-nums">{card.score}</span>
                   </div>
                   <p className="text-[11px] font-semibold leading-snug text-[var(--ink-primary)]">{card.quote}</p>
-                  <span className="font-mono text-[9.5px] text-[var(--ink-muted)]">9:16 · 00:24</span>
+                  <span className="font-mono text-[9.5px] text-[var(--ink-muted)] tabular-nums">9:16 · 00:24</span>
                 </div>
               ))}
             </div>
@@ -136,14 +136,14 @@ export function LandingWorkbench() {
         {tab === "talk" && (
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             <div>
-              <h3 className="text-lg font-semibold text-[var(--ink-primary)]">Click words to cut or prompt the crew</h3>
+              <h3 className="text-lg font-semibold text-[var(--ink-primary)]">{t("wb_talk_title")}</h3>
               <p className="mt-2 text-sm leading-relaxed text-[var(--ink-secondary)]">
-                Every edit updates the shared timeline reducer. Click any filler word on the right to strike it from the playback transcript, or type natural language in English or Indonesian inside Studio.
+                {t("wb_talk_desc")}
               </p>
             </div>
             <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-base)] p-4">
               <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
-                Click a word to toggle cut
+                {t("wb_talk_hint")}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {sampleWords.map((w, idx) => {
@@ -160,7 +160,7 @@ export function LandingWorkbench() {
                           return next;
                         })
                       }
-                      className={`rounded px-2 py-1 text-sm font-medium ${
+                      className={`min-h-9 rounded px-2.5 py-1 text-sm font-medium ${
                         isCut
                           ? "bg-[#E04B6F20] text-[var(--ink-muted)] line-through"
                           : "bg-[var(--bg-elevated)] text-[var(--ink-primary)] hover:border-[var(--accent)]"
@@ -184,7 +184,7 @@ export function LandingWorkbench() {
                     key={lk}
                     type="button"
                     onClick={() => setCaptionLook(lk)}
-                    className={`rounded-md px-2.5 py-1 font-mono text-[11px] font-medium ${
+                    className={`min-h-9 rounded-md px-3 py-1 font-mono text-[11px] font-medium ${
                       captionLook === lk
                         ? "bg-[var(--accent)] text-[var(--accent-ink)]"
                         : "bg-[var(--bg-base)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
@@ -237,7 +237,7 @@ export function LandingWorkbench() {
                         audioEngine.playSynthTrack(tr.id, 0.35, () => setPlayingTrack(null));
                       }
                     }}
-                    className="flex items-center justify-between rounded-md border border-[var(--border-hairline)] bg-[var(--bg-base)] px-3 py-2.5 text-left hover:border-[var(--accent)]"
+                    className="flex min-h-12 items-center justify-between rounded-md border border-[var(--border-hairline)] bg-[var(--bg-base)] px-3 py-2.5 text-left hover:border-[var(--accent)]"
                   >
                     <div>
                       <div className="text-xs font-semibold text-[var(--ink-primary)]">{tr.name}</div>
@@ -261,8 +261,8 @@ export function LandingWorkbench() {
                 type="text"
                 value={toolFilter}
                 onChange={(e) => setToolFilter(e.target.value)}
-                placeholder="Filter 32 MCP tools (e.g. rough, caption, multicam, export)"
-                className="h-9 flex-1 bg-transparent text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+                placeholder={t("wb_mcp_placeholder")}
+                className="h-10 flex-1 bg-transparent text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
               />
             </div>
             <div className="grid max-h-72 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
@@ -284,20 +284,20 @@ export function LandingWorkbench() {
             <table className="w-full min-w-[540px] text-left text-xs">
               <thead>
                 <tr className="border-b border-[var(--border-hairline)] font-mono text-[10.5px] uppercase text-[var(--ink-muted)]">
-                  <th className="py-2 pr-4">Format</th>
-                  <th className="py-2 pr-4">Opens in</th>
-                  <th className="py-2">Carries over</th>
+                  <th className="py-2 pr-4">{t("wb_exp_format")}</th>
+                  <th className="py-2 pr-4">{t("wb_exp_opens")}</th>
+                  <th className="py-2">{t("wb_exp_carries")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-hairline)] text-[var(--ink-secondary)]">
                 {[
-                  ["WebM Render", "Any browser or player", "Rendered frames directly inside your tab, zero upload"],
-                  ["FCPXML 1.10", "DaVinci Resolve · Final Cut Pro", "Tracks, cuts, trims, titles, captions, sequence dimensions"],
-                  ["XMEML v5", "Adobe Premiere Pro", "Video and audio tracks with frame-accurate in/out ranges"],
-                  ["CMX 3600 EDL", "Avid Media Composer", "Standard non-drop frame edit decision list"],
-                  ["CapCut Draft", "CapCut Desktop", "draft_content.json tracks, materials, transforms, text"],
-                  ["OTIO", "OpenTimelineIO pipelines", "Stack, tracks, clips, source ranges, metadata"],
-                  ["SRT / WebVTT", "YouTube · players · NLEs", "Time-synced captions and titles"],
+                  ["WebM Render", "Chrome / Firefox / Edge", "Canvas + MediaRecorder"],
+                  ["FCPXML 1.10", "DaVinci Resolve · Final Cut Pro", "Tracks, cuts, titles, captions"],
+                  ["XMEML v5", "Adobe Premiere Pro", "Video + audio in/out ranges"],
+                  ["CMX 3600 EDL", "Avid Media Composer", "Non-drop frame EDL"],
+                  ["CapCut Draft", "CapCut Desktop", "draft_content.json"],
+                  ["OTIO", "OpenTimelineIO", "Stack, tracks, clips, ranges"],
+                  ["SRT / WebVTT", "YouTube · NLEs", "Time-synced captions"],
                 ].map(([fmt, app, note]) => (
                   <tr key={fmt}>
                     <td className="py-2.5 pr-4 font-mono font-semibold text-[var(--ink-primary)]">{fmt}</td>

@@ -40,6 +40,7 @@ interface LeftDockProps {
   selectedClipId: string | null;
   playheadTime: number;
   commandBusy: boolean;
+  mobileMode?: boolean;
   onDispatch: (ops: ProjectOp[], summary?: string) => void;
   onRunCommand: (prompt: string) => void;
   onOpenShort: (candidateId: string) => void;
@@ -99,6 +100,7 @@ export function LeftDock({
   selectedClipId,
   playheadTime,
   commandBusy,
+  mobileMode,
   onDispatch,
   onRunCommand,
   onOpenShort,
@@ -184,7 +186,13 @@ export function LeftDock({
     null;
 
   return (
-    <aside className="flex min-h-0 shrink-0 border-r border-[var(--border-hairline)] bg-[var(--bg-panel)] md:w-[320px]">
+    <aside
+      className={
+        mobileMode
+          ? "flex h-full min-h-0 w-full flex-1 bg-[var(--bg-panel)]"
+          : "flex min-h-0 shrink-0 border-r border-[var(--border-hairline)] bg-[var(--bg-panel)] md:w-[320px]"
+      }
+    >
       {/* Narrow CapCut vertical tool rail */}
       <nav aria-label="Editor tools" className="flex w-14 shrink-0 flex-col items-center gap-1 border-r border-[var(--border-hairline)] bg-[var(--bg-base)] py-2">
         {RAIL_ITEMS.map((item) => {

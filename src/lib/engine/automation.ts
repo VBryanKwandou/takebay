@@ -354,7 +354,13 @@ export function materializeShortSequence(
       name: "Hook Title",
       start: 0,
       duration: Math.min(3.2, segDuration),
-      text: candidate.hookQuote.toUpperCase().slice(0, 42),
+      text: (() => {
+        const up = candidate.hookQuote.toUpperCase();
+        if (up.length <= 42) return up;
+        const cut = up.slice(0, 42);
+        const lastSpace = cut.lastIndexOf(" ");
+        return lastSpace > 12 ? cut.slice(0, lastSpace) : cut;
+      })(),
       transform: { ...cloneClipDefaults({ id: "tmp", trackId: t1.id, kind: "text", name: "", start: 0, duration: 1 }).transform, y: -0.52 },
     }),
     cloneClipDefaults({

@@ -6,8 +6,10 @@ import { CREW_COLORS } from "@/lib/engine/types";
 import { createStarterProject } from "@/lib/engine/sample-project";
 import { getActiveSequence, getSequenceDuration } from "@/lib/engine/ops";
 import { renderSequenceFrame } from "@/lib/client/compositor";
+import { useLocale } from "@/lib/i18n/LocaleProvider";
 
 export function MiniStudioDemo() {
+  const { t } = useLocale();
   const project = useMemo(() => createStarterProject("landing_preview"), []);
   const seq = getActiveSequence(project);
   const duration = getSequenceDuration(seq);
@@ -46,17 +48,17 @@ export function MiniStudioDemo() {
         <div className="flex items-center gap-2 font-mono text-[11px] text-[var(--ink-secondary)]">
           <span className="h-2 w-2 rounded-full bg-[var(--ok)]" />
           <span>takebay.vercel.app/studio</span>
-          <span className="hidden text-[var(--ink-muted)] sm:inline">· 5 active cursors</span>
+          <span className="hidden text-[var(--ink-muted)] sm:inline">· 5 {t("mini_active_cursors")}</span>
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setPlaying((p) => !p)}
-            aria-label={playing ? "Pause preview" : "Play preview"}
-            className="inline-flex h-6 items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 font-mono text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent)]"
+            aria-label={playing ? t("mini_pause") : t("mini_play")}
+            className="inline-flex h-7 items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 font-mono text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent)]"
           >
             {playing ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-            {playing ? "Pause" : "Play"}
+            {playing ? t("mini_pause") : t("mini_play")}
           </button>
           <span className="font-mono text-[11px] text-[var(--accent)] tabular-nums">
             {time.toFixed(1)}s / {duration.toFixed(1)}s
@@ -68,7 +70,7 @@ export function MiniStudioDemo() {
       <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr]">
         <div className="hidden border-r border-[var(--border-hairline)] bg-[var(--bg-panel)] p-3 lg:block">
           <div className="mb-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
-            <span>Crew Log</span>
+            <span>{t("mini_crew_log")}</span>
             <span>{project.crewSteps.length}</span>
           </div>
           <div className="space-y-1.5">
@@ -102,7 +104,7 @@ export function MiniStudioDemo() {
           />
           <div className="pointer-events-none absolute right-3 bottom-3 flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[rgba(9,10,12,0.82)] px-2.5 py-1 font-mono text-[10px] text-[var(--ink-primary)]">
             <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
-            <span>Captioner · live</span>
+            <span>{t("mini_captioner_live")}</span>
           </div>
         </div>
       </div>

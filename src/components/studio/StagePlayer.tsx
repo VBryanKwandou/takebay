@@ -144,8 +144,8 @@ export function StagePlayer({
             <div
               className="pointer-events-none absolute z-20 flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#090A0C] transition-all duration-300"
               style={{
-                left: `${Math.min(78, Math.max(8, (stageCursor.stageX ?? 0.65) * 100))}%`,
-                top: `${Math.min(82, Math.max(10, (stageCursor.stageY ?? 0.72) * 100))}%`,
+                left: `${Math.min(72, Math.max(8, (stageCursor.stageX ?? 0.65) * 100))}%`,
+                top: `${seq.height > seq.width ? 89 : Math.min(82, Math.max(10, (stageCursor.stageY ?? 0.72) * 100))}%`,
                 backgroundColor: CREW_COLORS[stageCursor.role],
               }}
             >

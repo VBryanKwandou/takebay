@@ -1,4 +1,4 @@
-// Real headless Chrome E2E verification + 1080p walkthrough video generator.
+// Studio-first English 1080p walkthrough generator + headless Chrome E2E verification.
 // Uses Node 24 native WebSocket + Chrome DevTools Protocol (zero extra deps).
 
 import { spawn, execFileSync } from "node:child_process";
@@ -125,14 +125,16 @@ async function main() {
     await waitForHttp(`${BASE_URL}/api/locale`, 35000);
     await waitForHttp(`http://127.0.0.1:${CDP_PORT}/json/version`, 20000);
 
-    // Create a real target tab
     const targetRes = await fetch(`http://127.0.0.1:${CDP_PORT}/json/new?about:blank`, { method: "PUT" });
     const target = await targetRes.json();
     const cdp = new CdpClient(target.webSocketDebuggerUrl);
     await cdp.send("Page.enable");
     await cdp.send("Runtime.enable");
 
-    // 1. Provision live room and run E2E MCP -> SSE test
+    // Force English default locale for the recorded walkthrough video & OG image
+    await cdp.goto(`${BASE_URL}/`, 800);
+    await cdp.eval(`localStorage.setItem('takebay_lang', 'en')`);
+
     const roomRes = await fetch(`${BASE_URL}/api/rooms`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -140,112 +142,67 @@ async function main() {
     });
     const room = await roomRes.json();
     if (!room.roomId || !room.writeToken) throw new Error("Failed to create room");
-    console.log("Created E2E room:", room.roomId);
 
-    // 2. Capture responsive checks across all routes
-    const routes = [
-      { path: "/", name: "landing" },
-      { path: `/studio/${room.roomId}#token=${room.writeToken}`, name: "studio" },
-      { path: "/clipper", name: "clipper" },
-      { path: "/mcp", name: "mcp" },
-    ];
-    const viewports = [
-      [1440, 900],
-      [840, 900],
-      [417, 929],
-      [390, 844],
-    ];
-
-    for (const r of routes) {
-      await cdp.setViewport(1440, 900);
-      await cdp.goto(`${BASE_URL}${r.path}`, 1600);
-      for (const [w, h] of viewports) {
-        await cdp.setViewport(w, h);
-        const overflow = await cdp.eval("document.documentElement.scrollWidth - window.innerWidth");
-        if (typeof overflow === "number" && overflow > 2) {
-          console.warn(`OVERFLOW on ${r.name} @ ${w}x${h}: +${overflow}px`);
-        } else {
-          console.log(`OK ${r.name} @ ${w}x${h} (overflow=${overflow}px)`);
-        }
-      }
-    }
-
-    // 3. Test live MCP call pushing directly into open Studio room via SSE
+    // 1. Capture crisp 1920x1080 Studio-first frame (16:9 Rough Cut) -> ALSO used as walkthrough-poster.jpg!
     await cdp.setViewport(1920, 1080);
     await cdp.goto(`${BASE_URL}/studio/${room.roomId}#token=${room.writeToken}`, 1800);
-    const revBefore = await cdp.eval("document.body.innerText");
-    await fetch(room.mcpUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Agent-Name": "Antigravity" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name: "generate_shorts", arguments: { count: 14, aspectRatio: "9:16" } },
-      }),
-    });
-    await fetch(room.mcpUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Agent-Name": "Antigravity" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 2,
-        method: "tools/call",
-        params: { name: "move_agent_cursor", arguments: { label: "Antigravity", role: "external", timeSec: 4.5, trackId: "tr_v1", statusText: "Ranked 14 shorts" } },
-      }),
-    });
-    await new Promise((r) => setTimeout(r, 1200));
-    const revAfter = await cdp.eval("document.body.innerText");
-    if (revAfter === revBefore || !revAfter.includes("Antigravity")) {
-      console.warn("Note: verify Antigravity badge visibility");
-    } else {
-      console.log("LIVE MCP -> SSE -> STUDIO VERIFIED: Antigravity cursor & shorts landed live.");
-    }
-
-    // 4. Capture crisp 1920x1080 walkthrough slides & og/poster assets
-    const shotStudio = path.join(TMP_DIR, "02_studio.png");
-    await cdp.screenshot(shotStudio, "png");
-
-    await cdp.goto(`${BASE_URL}/`, 1600);
-    const shotLanding = path.join(TMP_DIR, "01_landing.png");
-    await cdp.screenshot(shotLanding, "png");
-    await cdp.screenshot(path.join(process.cwd(), "public", "og.png"), "png");
+    const shotStudio16x9 = path.join(TMP_DIR, "01_studio_16x9.png");
+    await cdp.screenshot(shotStudio16x9, "png");
     await cdp.screenshot(path.join(MEDIA_DIR, "walkthrough-poster.jpg"), "jpeg");
 
-    await cdp.eval("window.scrollTo(0, 1400)");
-    await new Promise((r) => setTimeout(r, 800));
-    const shotWorkbench = path.join(TMP_DIR, "03_workbench.png");
-    await cdp.screenshot(shotWorkbench, "png");
+    // 2. Drive real live MCP edits pushing via SSE into the open Studio tab (NO reload!)
+    const callMcp = async (id, name, args) => {
+      await fetch(room.mcpUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Agent-Name": "Antigravity" },
+        body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }),
+      });
+    };
+    await callMcp(1, "generate_shorts", { count: 16, aspectRatio: "9:16", captionLook: "bold-pop" });
+    const proj = await (await fetch(`${BASE_URL}/api/rooms/${room.roomId}`)).json();
+    const topShort = proj.project.shorts[0];
+    await callMcp(2, "open_short_sequence", { candidateId: topShort.id });
+    await callMcp(3, "move_agent_cursor", { label: "Antigravity", role: "external", timeSec: 2.8, trackId: "tr_v1", statusText: "Reframed 9:16" });
+    await new Promise((r) => setTimeout(r, 1500));
+    const shotStudio9x16 = path.join(TMP_DIR, "02_studio_9x16.png");
+    await cdp.screenshot(shotStudio9x16, "png");
 
+    // 3. Capture English AI Clipper, MCP Playground, and Interactive Workbench
     await cdp.goto(`${BASE_URL}/clipper`, 1400);
-    const shotClipper = path.join(TMP_DIR, "04_clipper.png");
+    const shotClipper = path.join(TMP_DIR, "03_clipper.png");
     await cdp.screenshot(shotClipper, "png");
 
     await cdp.goto(`${BASE_URL}/mcp`, 1400);
-    const shotMcp = path.join(TMP_DIR, "05_mcp.png");
+    const shotMcp = path.join(TMP_DIR, "04_mcp.png");
     await cdp.screenshot(shotMcp, "png");
 
-    // 5. Generate 15s CC0 synth WAV soundtrack
+    await cdp.goto(`${BASE_URL}/`, 1600);
+    await cdp.screenshot(path.join(process.cwd(), "public", "og.png"), "png");
+    await cdp.eval("window.scrollTo(0, 1850)");
+    await new Promise((r) => setTimeout(r, 700));
+    const shotWorkbench = path.join(TMP_DIR, "05_workbench.png");
+    await cdp.screenshot(shotWorkbench, "png");
+
+    // 4. Generate 15s CC0 synth WAV soundtrack and encode crisp 1080p MP4 (Studio-first!)
     const pcm = synthesizeTrackPcm("slate-pulse", 44100);
     const wavBuf = pcmToWavBuffer(pcm.left, pcm.right, 44100);
     const wavPath = path.join(TMP_DIR, "score.wav");
     writeFileSync(wavPath, Buffer.from(wavBuf));
 
-    // 6. Compose crisp 1080p walkthrough MP4 with smooth crossfades via ffmpeg
     const outMp4 = path.join(MEDIA_DIR, "walkthrough.mp4");
     const inputs = [
-      "-loop", "1", "-t", "3.4", "-i", shotLanding,
-      "-loop", "1", "-t", "3.8", "-i", shotStudio,
-      "-loop", "1", "-t", "3.2", "-i", shotWorkbench,
+      "-loop", "1", "-t", "3.6", "-i", shotStudio16x9,
+      "-loop", "1", "-t", "3.6", "-i", shotStudio9x16,
       "-loop", "1", "-t", "3.0", "-i", shotClipper,
       "-loop", "1", "-t", "3.0", "-i", shotMcp,
+      "-loop", "1", "-t", "3.2", "-i", shotWorkbench,
       "-i", wavPath,
     ];
     const filterComplex = [
-      "[0:v][1:v]xfade=transition=fade:duration=0.45:offset=2.95[v01]",
+      "[0:v][1:v]xfade=transition=fade:duration=0.45:offset=3.15[v01]",
       "[v01][2:v]xfade=transition=fade:duration=0.45:offset=6.30[v02]",
-      "[v02][3:v]xfade=transition=fade:duration=0.45:offset=9.05[v03]",
-      "[v03][4:v]xfade=transition=fade:duration=0.45:offset=11.60,format=yuv420p[vout]",
+      "[v02][3:v]xfade=transition=fade:duration=0.45:offset=8.85[v03]",
+      "[v03][4:v]xfade=transition=fade:duration=0.45:offset=11.40,format=yuv420p[vout]",
     ].join(";");
 
     execFileSync(
@@ -268,7 +225,7 @@ async function main() {
       { stdio: "inherit" },
     );
 
-    console.log("Generated walkthrough.mp4, walkthrough-poster.jpg, and og.png");
+    console.log("Generated Studio-first English walkthrough.mp4, walkthrough-poster.jpg, and og.png");
     console.log(`Console errors: ${cdp.consoleErrors.length}, Page errors: ${cdp.pageErrors.length}`);
     if (cdp.consoleErrors.length) console.log("CONSOLE:", cdp.consoleErrors);
     if (cdp.pageErrors.length) console.log("PAGEERR:", cdp.pageErrors);

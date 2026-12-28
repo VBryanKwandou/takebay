@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Check, Copy, ExternalLink, Plug, Scissors, ShieldCheck } from "lucide-react";
+import { ArrowRight, Check, Copy, ExternalLink, FileCheck2, Plug, Scissors, ShieldCheck } from "lucide-react";
 import { BrandMark } from "../BrandMark";
 import { LanguageSwitcher, useLocale } from "@/lib/i18n/LocaleProvider";
+import { sha256Hex } from "@/lib/engine/hash";
 import { verifySolanaSeal, VerifyResult } from "@/lib/client/solana-seal";
 import { MiniStudioDemo } from "./MiniStudioDemo";
 import { LandingWorkbench } from "./LandingWorkbench";
@@ -16,9 +17,11 @@ export function LandingPageClient() {
   const [provisioned, setProvisioned] = useState<{ roomId: string; mcpUrl: string; studioUrl: string } | null>(null);
   const [creatingRoom, setCreatingRoom] = useState(false);
   const [sigInput, setSigInput] = useState("");
+  const [localFileHash, setLocalFileHash] = useState<{ name: string; hash: string } | null>(null);
   const [verifyRes, setVerifyRes] = useState<VerifyResult | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [origin, setOrigin] = useState("https://takebay.vercel.app");
+  const fileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setOrigin(window.location.origin);
@@ -63,12 +66,19 @@ export function LandingPageClient() {
     }
   };
 
+  const handleFileCheck = async (file: File | undefined) => {
+    if (!file) return;
+    const buf = await file.arrayBuffer();
+    const hash = await sha256Hex(buf);
+    setLocalFileHash({ name: file.name, hash });
+  };
+
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!sigInput.trim()) return;
     setVerifying(true);
     try {
-      const res = await verifySolanaSeal(sigInput);
+      const res = await verifySolanaSeal(sigInput, localFileHash?.hash);
       setVerifyRes(res);
     } finally {
       setVerifying(false);
@@ -100,7 +110,7 @@ export function LandingPageClient() {
             <LanguageSwitcher />
             <Link
               href="/studio"
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
+              className="inline-flex h-10 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
             >
               <span>{t("nav_open_studio")}</span>
               <ArrowRight className="h-3.5 w-3.5" />
@@ -124,14 +134,14 @@ export function LandingPageClient() {
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <Link
                 href="/studio"
-                className="inline-flex h-11 items-center gap-2 rounded-md bg-[var(--accent)] px-5 text-sm font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
+                className="inline-flex min-h-12 items-center gap-2 rounded-md bg-[var(--accent)] px-5 text-sm font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
               >
                 {t("hero_cta_studio")}
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
                 href="/clipper"
-                className="inline-flex h-11 items-center gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] px-4 text-sm font-semibold text-[var(--ink-primary)] hover:border-[var(--accent)]"
+                className="inline-flex min-h-12 items-center gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] px-4 text-sm font-semibold text-[var(--ink-primary)] hover:border-[var(--accent)]"
               >
                 <Scissors className="h-4 w-4 text-[var(--crew-editor)]" />
                 {t("hero_cta_clipper")}
@@ -139,7 +149,7 @@ export function LandingPageClient() {
               <button
                 type="button"
                 onClick={handleCopyEndpoint}
-                className="inline-flex h-11 items-center gap-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-base)] px-4 font-mono text-xs text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+                className="inline-flex min-h-12 items-center gap-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-base)] px-4 font-mono text-xs text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
               >
                 {copiedTop ? <Check className="h-3.5 w-3.5 text-[var(--ok)]" /> : <Copy className="h-3.5 w-3.5" />}
                 <span>{copiedTop ? t("hero_copied") : t("hero_copy_cmd")}</span>
@@ -195,16 +205,16 @@ export function LandingPageClient() {
                   type="button"
                   onClick={handleProvision}
                   disabled={creatingRoom}
-                  className="inline-flex h-10 items-center gap-2 rounded-md bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
+                  className="inline-flex min-h-12 items-center gap-2 rounded-md bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
                 >
                   <Plug className="h-3.5 w-3.5" />
-                  {creatingRoom ? "Creating..." : t("mcp_new_room")}
+                  {creatingRoom ? t("mcp_creating") : t("mcp_new_room")}
                 </button>
                 <Link
                   href="/mcp"
-                  className="inline-flex h-10 items-center gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] px-4 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent)]"
+                  className="inline-flex min-h-12 items-center gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] px-4 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent)]"
                 >
-                  Open MCP Playground
+                  {t("mcp_open_playground")}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
@@ -212,10 +222,10 @@ export function LandingPageClient() {
 
             <div className="rounded-[14px] border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-5">
               <div className="mb-2 flex items-center justify-between font-mono text-[11px] text-[var(--ink-muted)]">
-                <span>Antigravity / Cursor / Claude JSON</span>
+                <span>{t("mcp_config_label")}</span>
                 {provisioned && (
                   <Link href={provisioned.studioUrl} className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline">
-                    Open room
+                    {t("mcp_open_room")}
                     <ExternalLink className="h-3 w-3" />
                   </Link>
                 )}
@@ -249,28 +259,57 @@ export function LandingPageClient() {
               <h2 className="mt-2 text-2xl font-bold tracking-tight text-[var(--ink-primary)]">{t("verify_title")}</h2>
               <p className="mt-2 max-w-[60ch] text-sm text-[var(--ink-secondary)]">{t("verify_sub")}</p>
 
+              <input
+                ref={fileRef}
+                type="file"
+                className="hidden"
+                onChange={(e) => void handleFileCheck(e.target.files?.[0])}
+              />
+
               <form onSubmit={handleVerify} className="mt-5 flex flex-col gap-3 sm:flex-row">
                 <input
                   type="text"
                   value={sigInput}
                   onChange={(e) => setSigInput(e.target.value)}
-                  placeholder="Paste Solana Devnet transaction signature"
-                  className="h-10 flex-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-base)] px-3 font-mono text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none"
+                  placeholder={t("verify_placeholder")}
+                  className="min-h-12 flex-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-base)] px-3 font-mono text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none"
                 />
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-base)] px-4 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent)]"
+                >
+                  <FileCheck2 className="h-3.5 w-3.5 text-[var(--crew-logger)]" />
+                  {t("verify_file_btn")}
+                </button>
                 <button
                   type="submit"
                   disabled={verifying || !sigInput.trim()}
-                  className="h-10 rounded-md bg-[var(--bg-elevated)] px-5 text-xs font-semibold text-[var(--ink-primary)] border border-[var(--border-strong)] hover:border-[var(--accent)] disabled:opacity-50"
+                  className="min-h-12 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent)] disabled:opacity-50"
                 >
-                  {verifying ? "Checking..." : t("verify_btn")}
+                  {verifying ? t("verify_checking") : t("verify_btn")}
                 </button>
               </form>
+
+              {localFileHash && (
+                <div className="mt-3 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-void)] px-3 py-2 font-mono text-[11px] text-[var(--ink-secondary)]">
+                  <span className="text-[var(--ink-muted)]">{t("verify_hash_label")} </span>
+                  <span className="text-[var(--ink-primary)]">{localFileHash.name}</span>
+                  <div className="mt-0.5 break-all text-[var(--accent)]">{localFileHash.hash}</div>
+                </div>
+              )}
 
               {verifyRes && (
                 <div className="mt-4 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-void)] p-3 font-mono text-xs text-[var(--ink-secondary)]">
                   {verifyRes.valid ? (
                     <div className="space-y-1">
-                      <div className="text-[var(--ok)]">Confirmed on Devnet (slot {verifyRes.slot})</div>
+                      <div className="text-[var(--ok)]">Devnet slot {verifyRes.slot}</div>
+                      {verifyRes.matchesExpectedHash === true && (
+                        <div className="text-[var(--ok)]">{t("verify_hash_match")}</div>
+                      )}
+                      {verifyRes.matchesExpectedHash === false && (
+                        <div className="text-[var(--danger)]">{t("verify_hash_mismatch")}</div>
+                      )}
                       <div className="break-all text-[var(--ink-primary)]">{verifyRes.memoText}</div>
                     </div>
                   ) : (
