@@ -10,6 +10,7 @@ interface McpConnectModalProps {
 }
 
 export function McpConnectModal({ roomId, writeToken, onClose }: McpConnectModalProps) {
+  const [transport, setTransport] = useState<"http" | "stdio">("http");
   const [host, setHost] = useState<"antigravity" | "claude" | "cursor" | "codex">("antigravity");
   const [copied, setCopied] = useState(false);
   const [origin, setOrigin] = useState("https://takebay.vercel.app");
@@ -21,22 +22,39 @@ export function McpConnectModal({ roomId, writeToken, onClose }: McpConnectModal
   const mcpUrl = roomId && writeToken ? `${origin}/api/mcp?room=${roomId}&token=${writeToken}` : `${origin}/api/mcp`;
 
   const snippet =
-    host === "codex"
-      ? `[mcp_servers.takebay]\nurl = "${mcpUrl}"\n`
-      : host === "claude"
-        ? `claude mcp add --transport http takebay "${mcpUrl}"`
-        : JSON.stringify(
-            {
-              mcpServers: {
-                takebay: {
-                  type: "http",
-                  url: mcpUrl,
+    transport === "stdio"
+      ? host === "codex"
+        ? `[mcp_servers.takebay]\ncommand = "node"\nargs = ["packages/mcp-bridge/takebay-mcp.mjs", "${mcpUrl}"]\n`
+        : host === "claude"
+          ? `claude mcp add takebay-ffmpeg -- node packages/mcp-bridge/takebay-mcp.mjs "${mcpUrl}"`
+          : JSON.stringify(
+              {
+                mcpServers: {
+                  takebay: {
+                    command: "node",
+                    args: ["packages/mcp-bridge/takebay-mcp.mjs", mcpUrl],
+                  },
                 },
               },
-            },
-            null,
-            2,
-          );
+              null,
+              2,
+            )
+      : host === "codex"
+        ? `[mcp_servers.takebay]\nurl = "${mcpUrl}"\n`
+        : host === "claude"
+          ? `claude mcp add --transport http takebay "${mcpUrl}"`
+          : JSON.stringify(
+              {
+                mcpServers: {
+                  takebay: {
+                    type: "http",
+                    url: mcpUrl,
+                  },
+                },
+              },
+              null,
+              2,
+            );
 
   const copy = () => {
     void navigator.clipboard?.writeText(snippet);
@@ -60,8 +78,35 @@ export function McpConnectModal({ roomId, writeToken, onClose }: McpConnectModal
         </div>
 
         <p className="mb-3 text-xs text-[var(--ink-secondary)]">
-          Any tool call sent to this Streamable HTTP endpoint updates this exact timeline in real time.
+          Any tool call sent to this endpoint updates this exact timeline in real time.
         </p>
+
+        <div className="mb-3 grid grid-cols-2 gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-base)] p-1">
+          <button
+            type="button"
+            onClick={() => setTransport("http")}
+            className={`rounded-md py-1.5 text-[11px] font-semibold ${
+              transport === "http" ? "bg-[var(--bg-elevated)] text-[var(--accent)]" : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+            }`}
+          >
+            Remote HTTP (36 Tools)
+          </button>
+          <button
+            type="button"
+            onClick={() => setTransport("stdio")}
+            className={`rounded-md py-1.5 text-[11px] font-semibold ${
+              transport === "stdio" ? "bg-[var(--bg-elevated)] text-[var(--accent)]" : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+            }`}
+          >
+            Local FFmpeg + yt-dlp Bridge
+          </button>
+        </div>
+
+        {transport === "stdio" && (
+          <p className="mb-3 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-base)] px-2.5 py-2 text-[11px] text-[var(--ink-secondary)]">
+            Use the local stdio bridge to download YouTube/TikTok/Vimeo URLs via <code className="font-mono text-[var(--ink-primary)]">yt-dlp</code>, run native <code className="font-mono text-[var(--ink-primary)]">ffmpeg</code> silence/scene detection, and render H.264 MP4 files to disk.
+          </p>
+        )}
 
         <div className="mb-2 flex gap-1">
           {(["antigravity", "claude", "cursor", "codex"] as const).map((h) => (

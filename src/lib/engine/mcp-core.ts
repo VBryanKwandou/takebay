@@ -14,6 +14,8 @@ import {
 } from "./types";
 import { getActiveSequence, getSequenceDuration, inspectFrameScene } from "./ops";
 import {
+  AutoEditStyle,
+  buildAutoEditPlan,
   buildMulticamOps,
   buildRoughCutPlan,
   buildStyleProfileOps,
@@ -21,6 +23,28 @@ import {
   materializeShortSequence,
 } from "./automation";
 import { ExportFormat, runExport } from "./exporters";
+import { buildFfmpegRenderPlan } from "./ffmpeg-plan";
+
+export interface ProbedMediaResult {
+  ok: boolean;
+  url: string;
+  proxyUrl?: string;
+  name?: string;
+  mime?: string;
+  sizeBytes?: number;
+  duration?: number;
+  width?: number;
+  height?: number;
+  fps?: number;
+  hasAudio?: boolean;
+  acceptRanges?: boolean;
+  isDirectMedia?: boolean;
+  requiresLocalBridge?: boolean;
+  oembedTitle?: string;
+  oembedAuthor?: string;
+  suggestedCommand?: string;
+  error?: string;
+}
 
 export interface RoomRecordLike {
   roomId: string;
@@ -46,6 +70,7 @@ export interface RoomStoreAdapter {
     agentName: string,
     summary?: string,
   ): Promise<RoomRecordLike>;
+  probeMediaUrl?(rawUrl: string): Promise<ProbedMediaResult>;
 }
 
 export interface JsonRpcRequest {
@@ -539,9 +564,84 @@ export const MCP_TOOLS: McpToolDef[] = [
       required: ["format"],
     },
   },
+  {
+    name: "import_video_url",
+    group: "media",
+    description: "Probe/download a remote video URL (direct MP4/WebM via FFmpeg or page URL via yt-dlp on local bridge), register it as a real MediaAsset, and optionally auto-edit it onto the active timeline.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        url: { type: "string" },
+        name: { type: "string" },
+        autoEdit: { type: "boolean" },
+        style: { type: "string", enum: ["viral-shorts", "youtube-fast", "podcast-clean", "cinematic"] },
+        aspectRatio: { type: "string", enum: ["9:16", "16:9", "1:1", "4:5"] },
+        duration: { type: "number" },
+        width: { type: "number" },
+        height: { type: "number" },
+        fps: { type: "number" },
+        hasAudio: { type: "boolean" },
+        sizeBytes: { type: "number" },
+        silenceIntervals: { type: "array", items: { type: "object" } },
+        sceneCuts: { type: "array", items: { type: "number" } },
+      },
+      required: ["url"],
+    },
+  },
+  {
+    name: "auto_edit_video",
+    group: "automation",
+    description: "One-call AI auto-editor: optionally imports a video URL first, cuts silence gaps or aligns scene transitions, applies LUT, transitions, aspect ratio reframe, hook title, captions, and ducked CC0 music.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        url: { type: "string" },
+        assetId: { type: "string" },
+        style: { type: "string", enum: ["viral-shorts", "youtube-fast", "podcast-clean", "cinematic"] },
+        aspectRatio: { type: "string", enum: ["9:16", "16:9", "1:1", "4:5"] },
+        targetDurationSec: { type: "number" },
+        captionLook: { type: "string", enum: ["bold-pop", "karaoke", "clean", "boxed", "editorial"] },
+        addMusic: { type: "boolean" },
+        duration: { type: "number" },
+        width: { type: "number" },
+        height: { type: "number" },
+        hasAudio: { type: "boolean" },
+        silenceIntervals: { type: "array", items: { type: "object" } },
+        sceneCuts: { type: "array", items: { type: "number" } },
+      },
+    },
+  },
+  {
+    name: "analyze_media_ffmpeg",
+    group: "media",
+    description: "Return exact FFmpeg silencedetect/scenedetect CLI commands for an asset and store supplied real silence intervals or scene cut timestamps.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        assetId: { type: "string" },
+        silenceIntervals: { type: "array", items: { type: "object" } },
+        sceneCuts: { type: "array", items: { type: "number" } },
+      },
+      required: ["assetId"],
+    },
+  },
+  {
+    name: "export_ffmpeg_render",
+    group: "project",
+    description: "Generate the exact FFmpeg H.264/AAC filtergraph plan to render the active sequence to MP4 (executed automatically by takebay-mcp.mjs bridge or browser FFmpeg.wasm).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sequenceId: { type: "string" },
+        outputPath: { type: "string" },
+        preset: { type: "string", enum: ["ultrafast", "fast", "medium"] },
+        crf: { type: "number" },
+      },
+    },
+  },
 ];
 
-const READ_ONLY_TOOLS = new Set(["get_project", "search_footage", "inspect_frame", "export_timeline"]);
+const READ_ONLY_TOOLS = new Set(["get_project", "search_footage", "inspect_frame", "export_timeline", "export_ffmpeg_render"]);
 
 export async function handleMcpRequestWithStore(
   req: JsonRpcRequest,
@@ -1432,6 +1532,240 @@ export async function handleMcpRequestWithStore(
               mime: out.mime,
               bytes: out.content.length,
               preview: out.content.slice(0, 1200),
+            };
+            break;
+          }
+          case "import_video_url":
+          case "auto_edit_video": {
+            const isImport = toolName === "import_video_url";
+            const rawUrl = typeof args.url === "string" ? args.url.trim() : "";
+            let targetAssetId = typeof args.assetId === "string" ? args.assetId : undefined;
+            let probed: ProbedMediaResult | null = null;
+            const ops: ProjectOp[] = [];
+            let workingProject = project;
+
+            const safeSilences = Array.isArray(args.silenceIntervals)
+              ? args.silenceIntervals
+                  .slice(0, 300)
+                  .map((s) => s as { start?: unknown; end?: unknown })
+                  .filter((s) => typeof s.start === "number" && typeof s.end === "number" && Number.isFinite(s.start) && Number.isFinite(s.end) && s.end > s.start)
+                  .map((s) => ({ start: Number(s.start), end: Number(s.end) }))
+              : undefined;
+            const safeScenes = Array.isArray(args.sceneCuts)
+              ? args.sceneCuts
+                  .slice(0, 300)
+                  .filter((n): n is number => typeof n === "number" && Number.isFinite(n) && n > 0)
+                  .map((n) => Number(n.toFixed(2)))
+              : undefined;
+
+            if (rawUrl) {
+              if (!/^https?:\/\//i.test(rawUrl) && !rawUrl.startsWith("/media/")) {
+                return { jsonrpc: "2.0", id, error: { code: -32602, message: "Only http(s):// or /media/ video URLs are supported." } };
+              }
+              if (/^https?:\/\//i.test(rawUrl) && store.probeMediaUrl) {
+                try {
+                  probed = await store.probeMediaUrl(rawUrl);
+                } catch (probeErr) {
+                  probed = { ok: false, url: rawUrl, error: probeErr instanceof Error ? probeErr.message : "Probe failed" };
+                }
+              }
+
+              if (probed && !probed.ok && probed.requiresLocalBridge) {
+                payload = {
+                  ok: false,
+                  requiresLocalBridge: true,
+                  url: rawUrl,
+                  oembedTitle: probed.oembedTitle,
+                  suggestedCommand: probed.suggestedCommand,
+                  message: "This page URL requires local yt-dlp + FFmpeg download via packages/mcp-bridge/takebay-mcp.mjs.",
+                };
+                break;
+              }
+              if (probed && !probed.ok && typeof args.duration !== "number") {
+                return { jsonrpc: "2.0", id, error: { code: -32602, message: probed.error || "Unable to probe remote video URL." } };
+              }
+
+              const assetId = genId("asset");
+              const urlPathName = (() => {
+                try {
+                  const u = new URL(rawUrl, "https://takebay.vercel.app");
+                  return u.pathname.split("/").filter(Boolean).pop() || "imported-video.mp4";
+                } catch {
+                  return "imported-video.mp4";
+                }
+              })();
+              const assetName = (
+                typeof args.name === "string" && args.name.trim()
+                  ? args.name.trim()
+                  : (probed?.oembedTitle || probed?.name || urlPathName)
+              ).slice(0, 60);
+              const duration = clampFinite(args.duration ?? probed?.duration, 15, 0.5, 36000);
+              const width = Math.round(clampFinite(args.width ?? probed?.width, 1280, 160, 4096));
+              const height = Math.round(clampFinite(args.height ?? probed?.height, 720, 160, 4096));
+              const fps = Math.round(clampFinite(args.fps ?? probed?.fps, 30, 10, 120));
+              const hasAudio = typeof args.hasAudio === "boolean" ? args.hasAudio : (probed?.hasAudio ?? true);
+              const sizeBytes = typeof args.sizeBytes === "number" && Number.isFinite(args.sizeBytes) ? args.sizeBytes : probed?.sizeBytes;
+
+              const importedAsset = {
+                id: assetId,
+                name: assetName,
+                kind: "video" as const,
+                src: rawUrl,
+                sourceUrl: rawUrl,
+                sizeBytes,
+                mime: probed?.mime || "video/mp4",
+                duration,
+                width,
+                height,
+                fps,
+                hasAudio,
+                speaker: "Speaker 1",
+                cameraLabel: "URL",
+                takes: 1,
+                waveform: Array.from({ length: 64 }, (_, i) => Number((0.28 + 0.55 * Math.abs(Math.sin(i * 0.4))).toFixed(2))),
+                silenceIntervals: safeSilences,
+                sceneCuts: safeScenes,
+                transcript: [],
+                tags: ["url-import"],
+                addedAt: Date.now(),
+              };
+
+              ops.push({ type: "add_asset", asset: importedAsset });
+              workingProject = {
+                ...project,
+                assets: [...project.assets, importedAsset],
+              };
+              targetAssetId = assetId;
+            }
+
+            const shouldAutoEdit = isImport ? args.autoEdit !== false : true;
+            let summary = rawUrl ? `Imported ${rawUrl}` : "No-op";
+            let clipsCreated = 0;
+
+            if (shouldAutoEdit) {
+              const rawStyle = String(args.style ?? "viral-shorts");
+              const style: AutoEditStyle =
+                rawStyle === "youtube-fast" || rawStyle === "podcast-clean" || rawStyle === "cinematic"
+                  ? rawStyle
+                  : "viral-shorts";
+              const rawAr = args.aspectRatio as AspectRatio;
+              const aspectRatio: AspectRatio | undefined = VALID_ASPECT_RATIOS.has(rawAr) ? rawAr : undefined;
+              const captionLook: CaptionLook | undefined = VALID_CAPTION_LOOKS.has(args.captionLook as CaptionLook)
+                ? (args.captionLook as CaptionLook)
+                : undefined;
+              const plan = buildAutoEditPlan(workingProject, {
+                assetId: targetAssetId,
+                style,
+                aspectRatio,
+                targetDurationSec: parseFinite(args.targetDurationSec) ?? undefined,
+                captionLook,
+                addMusic: args.addMusic !== false,
+                silenceIntervals: safeSilences,
+                sceneCuts: safeScenes,
+                clearExisting: true,
+              });
+              ops.push(...plan.ops);
+              summary = plan.summary;
+              clipsCreated = plan.ops.filter((o) => o.type === "add_clip" && o.clip.kind === "video").length;
+            }
+
+            const res = await commit(ops, summary, 0.2, "tr_v1", shouldAutoEdit ? "scissors" : "logger");
+            const freshRoom = await store.getRoom(res.roomId);
+            const ffmpegPlan = freshRoom ? buildFfmpegRenderPlan(freshRoom.project) : null;
+            payload = {
+              ...res,
+              assetId: targetAssetId,
+              probed,
+              clipsCreated,
+              ffmpegCommand: ffmpegPlan?.shellCommand,
+              totalDurationSec: ffmpegPlan?.totalDurationSec,
+            };
+            break;
+          }
+          case "analyze_media_ffmpeg": {
+            const asset = project.assets.find((a) => a.id === args.assetId);
+            if (!asset) return { jsonrpc: "2.0", id, error: { code: -32602, message: "Asset not found" } };
+            const safeSilences = Array.isArray(args.silenceIntervals)
+              ? args.silenceIntervals
+                  .slice(0, 300)
+                  .map((s) => s as { start?: unknown; end?: unknown })
+                  .filter((s) => typeof s.start === "number" && typeof s.end === "number" && Number.isFinite(s.start) && Number.isFinite(s.end) && s.end > s.start)
+                  .map((s) => ({ start: Number(s.start), end: Number(s.end) }))
+              : asset.silenceIntervals ?? [];
+            const safeScenes = Array.isArray(args.sceneCuts)
+              ? args.sceneCuts
+                  .slice(0, 300)
+                  .filter((n): n is number => typeof n === "number" && Number.isFinite(n) && n > 0)
+                  .map((n) => Number(n.toFixed(2)))
+              : asset.sceneCuts ?? [];
+
+            const updatedAsset = { ...asset, silenceIntervals: safeSilences, sceneCuts: safeScenes };
+            const res = await commit(
+              [
+                { type: "add_asset", asset: updatedAsset },
+                {
+                  type: "add_crew_step",
+                  step: {
+                    id: genId("step"),
+                    role: "logger",
+                    agentName,
+                    label: `FFmpeg analyzed ${asset.name}`,
+                    detail: `${safeSilences.length} silences · ${safeScenes.length} scene cuts`,
+                    status: "done",
+                    timestamp: Date.now(),
+                  },
+                },
+              ],
+              `Analyzed ${asset.name}`,
+              0,
+              "tr_v1",
+              "logger",
+            );
+            payload = {
+              ...res,
+              assetId: asset.id,
+              silenceCount: safeSilences.length,
+              sceneCutCount: safeScenes.length,
+              ffmpegArgs: [
+                "-i",
+                asset.sourceUrl || asset.src,
+                "-af",
+                "silencedetect=noise=-32dB:d=0.45",
+                "-vf",
+                "select='gt(scene,0.32)',showinfo",
+                "-f",
+                "null",
+                "-",
+              ],
+            };
+            break;
+          }
+          case "export_ffmpeg_render": {
+            const preset =
+              args.preset === "ultrafast" || args.preset === "medium" ? args.preset : "fast";
+            const plan = buildFfmpegRenderPlan(
+              project,
+              typeof args.sequenceId === "string" ? args.sequenceId : undefined,
+              {
+                outputPath: typeof args.outputPath === "string" ? args.outputPath.slice(0, 200) : undefined,
+                preset,
+                crf: parseFinite(args.crf) ?? 24,
+                includeAudio: typeof args.includeAudio === "boolean" ? args.includeAudio : undefined,
+              },
+            );
+            payload = {
+              filename: plan.filename,
+              outputPath: plan.outputPath,
+              width: plan.width,
+              height: plan.height,
+              fps: plan.fps,
+              clipCount: plan.clipCount,
+              totalDurationSec: plan.totalDurationSec,
+              inputs: plan.inputs,
+              args: plan.args,
+              filterComplex: plan.filterComplex,
+              shellCommand: plan.shellCommand,
+              srtPreview: plan.srtContent.slice(0, 800),
             };
             break;
           }

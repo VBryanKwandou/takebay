@@ -7,6 +7,8 @@ import { interpretEditCommand, materializeShortSequence } from "@/lib/engine/aut
 import { createStarterProject } from "@/lib/engine/sample-project";
 import { audioEngine } from "@/lib/client/audio-engine";
 import { detectEcoDevice, getPerfProfile } from "@/lib/client/device-tier";
+import { ensureVideoElement } from "@/lib/client/media-loader";
+import { ingestUrlWithBrowserFfmpeg } from "@/lib/client/ffmpeg-engine";
 import { TopBar } from "./TopBar";
 import { LeftDock } from "./LeftDock";
 import { StagePlayer } from "./StagePlayer";
@@ -47,6 +49,9 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
   const [ecoMode, setEcoMode] = useState(false);
   const [selectedClipId, setSelectedClipId] = useState<string | null>("clip_v1_2");
   const [commandBusy, setCommandBusy] = useState(false);
+  const [urlBusy, setUrlBusy] = useState(false);
+  const [urlProgress, setUrlProgress] = useState<{ pct: number; status: string } | null>(null);
+  const [mediaVersion, setMediaVersion] = useState(0);
   const [toast, setToast] = useState<string>("");
   const [modal, setModal] = useState<"none" | "mcp" | "export" | "seal">("none");
   const [mobilePane, setMobilePane] = useState<"timeline" | "crew" | "inspector">("timeline");
@@ -54,6 +59,8 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
   const undoStack = useRef<TakebayProject[]>([]);
   const redoStack = useRef<TakebayProject[]>([]);
   const mediaCache = useRef<Map<string, HTMLVideoElement | HTMLImageElement>>(new Map());
+  const thumbCache = useRef<Map<string, string[]>>(new Map());
+  const blobStore = useRef<Map<string, Blob>>(new Map());
   const projectRef = useRef(project);
   projectRef.current = project;
   const pendingOpsRef = useRef<ProjectOp[]>([]);
@@ -72,6 +79,17 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, []);
+
+  // Hydrate real video elements & timeline filmstrip thumbnails for EVERY asset (starter, upload, or MCP-imported URL!)
+  useEffect(() => {
+    for (const asset of project.assets) {
+      if (asset.kind === "video" && asset.src && !asset.src.startsWith("procedural://")) {
+        ensureVideoElement(asset, mediaCache.current, thumbCache.current, ecoMode, () => {
+          setMediaVersion((v) => v + 1);
+        });
+      }
+    }
+  }, [project.assets, ecoMode]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -434,6 +452,143 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
     [dispatchOps],
   );
 
+  const handleImportUrl = useCallback(
+    async (rawUrl: string, autoEdit: boolean) => {
+      const url = rawUrl.trim();
+      if (!url) return;
+      setUrlBusy(true);
+      setUrlProgress({ pct: 5, status: "Probing remote video URL..." });
+      try {
+        // 1. Probe first via Cloudflare Edge
+        let probed: { ok?: boolean; requiresLocalBridge?: boolean; message?: string; error?: string; name?: string } | null = null;
+        try {
+          const pr = await fetch("/api/media/probe", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url }),
+          });
+          probed = (await pr.json()) as { ok?: boolean; requiresLocalBridge?: boolean; message?: string; error?: string; name?: string };
+        } catch {
+          probed = null;
+        }
+
+        if (probed?.requiresLocalBridge) {
+          showToast("Page URL requires local yt-dlp/FFmpeg bridge.");
+          setUrlProgress({
+            pct: 0,
+            status: "Page URL (YouTube/TikTok/Vimeo): run via packages/mcp-bridge/takebay-mcp.mjs",
+          });
+          return;
+        }
+
+        // 2. Download real bytes & run FFmpeg silencedetect in browser WASM
+        const ingested = await ingestUrlWithBrowserFfmpeg(url, (pct, status) => {
+          setUrlProgress({ pct, status });
+        });
+
+        const fileName = (() => {
+          try {
+            return new URL(url, window.location.origin).pathname.split("/").filter(Boolean).pop() || "imported.mp4";
+          } catch {
+            return "imported.mp4";
+          }
+        })();
+
+        // 3. Call live room MCP `import_video_url` so the Worker DO + any connected clients stay in sync!
+        if (roomId && writeToken) {
+          const mcpRes = await fetch(`/api/mcp?room=${roomId}&token=${writeToken}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Agent-Name": "Studio URL Importer" },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: Date.now(),
+              method: "tools/call",
+              params: {
+                name: "import_video_url",
+                arguments: {
+                  url,
+                  name: fileName,
+                  autoEdit,
+                  style: "viral-shorts",
+                  aspectRatio: autoEdit ? "9:16" : "16:9",
+                  duration: ingested.duration,
+                  width: ingested.width,
+                  height: ingested.height,
+                  hasAudio: ingested.hasAudio,
+                  sizeBytes: ingested.sizeBytes,
+                  silenceIntervals: ingested.silenceIntervals,
+                },
+              },
+            }),
+          });
+          const json = await mcpRes.json();
+          const newAssetId = json?.result?.structuredContent?.assetId as string | undefined;
+          if (newAssetId) {
+            blobStore.current.set(newAssetId, ingested.blob);
+          }
+          blobStore.current.set(url, ingested.blob);
+
+          // Also refresh project immediately and playhead to 0
+          const roomFetch = await fetch(`/api/rooms/${roomId}`);
+          if (roomFetch.ok) {
+            const roomData = (await roomFetch.json()) as { project?: TakebayProject };
+            if (roomData.project) setProject(roomData.project);
+          }
+          setPlayheadTime(0);
+          showToast(
+            autoEdit
+              ? `Downloaded & auto-edited ${fileName} (${ingested.duration}s)`
+              : `Downloaded ${fileName} (${ingested.duration}s)`,
+          );
+          setUrlProgress({
+            pct: 100,
+            status: `Done: ${fileName} (${Math.round(ingested.sizeBytes / 1024)} KB, ${ingested.duration}s, ${ingested.silenceIntervals.length} silences)`,
+          });
+          return;
+        }
+
+        // Local-only fallback if no synced room exists
+        const localAssetId = `asset_${Date.now().toString(36)}`;
+        blobStore.current.set(localAssetId, ingested.blob);
+        dispatchOps(
+          [
+            {
+              type: "add_asset",
+              asset: {
+                id: localAssetId,
+                name: fileName,
+                kind: "video",
+                src: ingested.blobUrl,
+                sourceUrl: url,
+                sizeBytes: ingested.sizeBytes,
+                mime: "video/mp4",
+                duration: ingested.duration,
+                width: ingested.width,
+                height: ingested.height,
+                fps: 30,
+                hasAudio: ingested.hasAudio,
+                cameraLabel: "URL",
+                waveform: Array.from({ length: 64 }, (_, i) => Number((0.28 + 0.55 * Math.abs(Math.sin(i * 0.4))).toFixed(2))),
+                silenceIntervals: ingested.silenceIntervals,
+                transcript: [],
+                tags: ["url-import"],
+                addedAt: Date.now(),
+              },
+            },
+          ],
+          `Downloaded ${fileName} (${ingested.duration}s)`,
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "URL import failed";
+        setUrlProgress({ pct: 0, status: msg });
+        showToast(msg);
+      } finally {
+        setUrlBusy(false);
+      }
+    },
+    [roomId, writeToken, dispatchOps, showToast],
+  );
+
   const seq = getActiveSequence(project);
   const duration = getSequenceDuration(seq);
 
@@ -588,11 +743,15 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
           selectedClipId={selectedClipId}
           playheadTime={playheadTime}
           commandBusy={commandBusy}
+          urlBusy={urlBusy}
+          urlProgress={urlProgress}
           onDispatch={dispatchOps}
           onRunCommand={handleRunCommand}
+          onImportUrl={handleImportUrl}
           onOpenShort={handleOpenShort}
           onRegisterMediaElement={(id, el) => {
             mediaCache.current.set(id, el);
+            setMediaVersion((v) => v + 1);
           }}
         />
         <StagePlayer
@@ -602,6 +761,7 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
           isPlaying={isPlaying}
           muted={muted}
           ecoMode={ecoMode}
+          mediaVersion={mediaVersion}
           selectedClipId={selectedClipId}
           mediaCache={mediaCache}
           onTogglePlay={() => setIsPlaying((p) => !p)}
@@ -625,6 +785,8 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
           project={project}
           playheadTime={playheadTime}
           selectedClipId={selectedClipId}
+          thumbMap={thumbCache.current}
+          mediaVersion={mediaVersion}
           onSeek={setPlayheadTime}
           onSelectClip={setSelectedClipId}
           onDispatch={dispatchOps}
@@ -641,6 +803,7 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
             isPlaying={isPlaying}
             muted={muted}
             ecoMode={ecoMode}
+            mediaVersion={mediaVersion}
             selectedClipId={selectedClipId}
             mediaCache={mediaCache}
             onTogglePlay={() => setIsPlaying((p) => !p)}
@@ -679,6 +842,8 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
               project={project}
               playheadTime={playheadTime}
               selectedClipId={selectedClipId}
+              thumbMap={thumbCache.current}
+              mediaVersion={mediaVersion}
               onSeek={setPlayheadTime}
               onSelectClip={setSelectedClipId}
               onDispatch={dispatchOps}
@@ -691,11 +856,15 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
               selectedClipId={selectedClipId}
               playheadTime={playheadTime}
               commandBusy={commandBusy}
+              urlBusy={urlBusy}
+              urlProgress={urlProgress}
               onDispatch={dispatchOps}
               onRunCommand={handleRunCommand}
+              onImportUrl={handleImportUrl}
               onOpenShort={handleOpenShort}
               onRegisterMediaElement={(id, el) => {
                 mediaCache.current.set(id, el);
+                setMediaVersion((v) => v + 1);
               }}
             />
           )}
@@ -722,7 +891,9 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
         </div>
       )}
 
-      {modal === "export" && <ExportModal project={project} onClose={() => setModal("none")} />}
+      {modal === "export" && (
+        <ExportModal project={project} blobStore={blobStore.current} onClose={() => setModal("none")} />
+      )}
       {modal === "mcp" && <McpConnectModal roomId={roomId} writeToken={writeToken} onClose={() => setModal("none")} />}
       {modal === "seal" && <SolanaSealModal project={project} onDispatch={dispatchOps} onClose={() => setModal("none")} />}
     </div>

@@ -31,4 +31,8 @@ export const MCP_TOOL_SUMMARY = [
   { name: "move_agent_cursor", group: "crew", desc: "Move this agent cursor badge live on timeline." },
   { name: "inspect_frame", group: "crew", desc: "Inspect layer bounds and text overlap warnings." },
   { name: "export_timeline", group: "project", desc: "Export FCPXML, Premiere, EDL, CapCut, OTIO, SRT." },
+  { name: "import_video_url", group: "media", desc: "Probe/download a remote video URL and auto-edit it." },
+  { name: "auto_edit_video", group: "automation", desc: "Run 1-call silence/scene-aware auto-edit with LUT and music." },
+  { name: "analyze_media_ffmpeg", group: "media", desc: "Generate FFmpeg silencedetect/scene args and store cuts." },
+  { name: "export_ffmpeg_render", group: "project", desc: "Build real FFmpeg H.264/AAC filtergraph and render MP4." },
 ];

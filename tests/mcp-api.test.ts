@@ -6,7 +6,7 @@ import { handleMcpRequest, MCP_TOOLS } from "../src/lib/server/mcp-handler";
 import { createRoom, getRoom } from "../src/lib/server/store";
 
 describe("Takebay MCP JSON-RPC handler", () => {
-  it("supports initialize, tools/list (32 tools), token guard, and persistent room edits", async () => {
+  it("supports initialize, tools/list (36 tools), token guard, and persistent room edits", async () => {
     const roomId = `tb_test_${Date.now().toString(36)}`;
     const room = await createRoom({ roomId, mode: "starter", name: "MCP Test Room" });
 
@@ -17,7 +17,7 @@ describe("Takebay MCP JSON-RPC handler", () => {
       const list = await handleMcpRequest({ jsonrpc: "2.0", id: 2, method: "tools/list" }, {});
       const tools = (list.result as { tools: unknown[] }).tools;
       assert.equal(tools.length, MCP_TOOLS.length);
-      assert.equal(tools.length, 32);
+      assert.equal(tools.length, 36);
 
       // Invalid write token must be rejected
       const denied = await handleMcpRequest(

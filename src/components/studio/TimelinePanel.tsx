@@ -33,6 +33,8 @@ interface TimelinePanelProps {
   playheadTime: number;
   selectedClipId: string | null;
   mobileMode?: boolean;
+  thumbMap?: Map<string, string[]>;
+  mediaVersion?: number;
   onSeek: (timeSec: number) => void;
   onSelectClip: (clipId: string | null) => void;
   onDispatch: (ops: ProjectOp[], summary?: string) => void;
@@ -56,6 +58,7 @@ export function TimelinePanel({
   playheadTime,
   selectedClipId,
   mobileMode,
+  thumbMap,
   onSeek,
   onSelectClip,
   onDispatch,
@@ -415,12 +418,26 @@ export function TimelinePanel({
                           />
                         )}
 
+                        {/* Real extracted video filmstrip thumbnails */}
+                        {(clip.kind === "video" || clip.kind === "image") && clip.assetId && (thumbMap?.get(clip.assetId)?.length ?? 0) > 0 && (
+                          <div className="pointer-events-none absolute inset-0 flex overflow-hidden opacity-80">
+                            {thumbMap!.get(clip.assetId)!.map((src, ti) => (
+                              <img
+                                key={`${clip.id}_th_${ti}`}
+                                src={src}
+                                alt=""
+                                className="h-full flex-1 object-cover"
+                              />
+                            ))}
+                          </div>
+                        )}
+
                         {/* Audio waveform hint */}
                         {clip.kind === "audio" && (
                           <div className="pointer-events-none absolute right-0 bottom-0 left-0 h-3 opacity-35" style={{ backgroundImage: "repeating-linear-gradient(90deg,#F2F0EA 0 2px,transparent 2px 5px)" }} />
                         )}
 
-                        <span className="truncate drop-shadow-sm">{clip.name}</span>
+                        <span className="relative z-10 truncate rounded bg-black/55 px-1 py-px text-[10px]">{clip.name}</span>
 
                         {/* Keyframe diamonds */}
                         {clip.keyframes.map((kf) => (

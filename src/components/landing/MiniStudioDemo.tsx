@@ -7,6 +7,7 @@ import { createStarterProject } from "@/lib/engine/sample-project";
 import { getActiveSequence, getSequenceDuration } from "@/lib/engine/ops";
 import { renderSequenceFrame } from "@/lib/client/compositor";
 import { detectEcoDevice, getPerfProfile } from "@/lib/client/device-tier";
+import { ensureVideoElement } from "@/lib/client/media-loader";
 import { useLocale } from "@/lib/i18n/LocaleProvider";
 
 export function MiniStudioDemo() {
@@ -27,6 +28,8 @@ export function MiniStudioDemo() {
   const ecoRef = useRef(false);
   const inViewRef = useRef(true);
   const visibleRef = useRef(true);
+  const mediaCacheRef = useRef<Map<string, HTMLVideoElement | HTMLImageElement>>(new Map());
+  const thumbCacheRef = useRef<Map<string, string[]>>(new Map());
   const [playing, setPlaying] = useState(true);
 
   const syncDom = (tSec: number) => {
@@ -67,11 +70,26 @@ export function MiniStudioDemo() {
       sequence: seq,
       timeSec: tSec,
       ecoMode: eco,
+      mediaCache: mediaCacheRef.current,
     });
   };
 
   useEffect(() => {
     ecoRef.current = detectEcoDevice();
+    for (const asset of project.assets) {
+      if (asset.kind === "video" && asset.src && !asset.src.startsWith("procedural://")) {
+        ensureVideoElement(
+          asset,
+          mediaCacheRef.current,
+          thumbCacheRef.current,
+          ecoRef.current,
+          () => {
+            drawFrame(timeRef.current);
+          },
+          false,
+        );
+      }
+    }
     drawFrame(timeRef.current);
     syncDom(timeRef.current);
 
@@ -116,6 +134,24 @@ export function MiniStudioDemo() {
         if (accum >= frameInterval) {
           timeRef.current = timeRef.current + accum >= duration ? 0 : timeRef.current + accum;
           accum = 0;
+          // Sync active demo <video> element gently for real live-action motion
+          for (const clip of seq.clips) {
+            if (clip.kind === "video" && clip.assetId && timeRef.current >= clip.start && timeRef.current < clip.start + clip.duration) {
+              const el = mediaCacheRef.current.get(clip.assetId);
+              if (el instanceof HTMLVideoElement && el.readyState >= 2) {
+                const maxD = Number.isFinite(el.duration) && el.duration > 0 ? el.duration - 0.1 : 10;
+                const tgt = Math.max(0, Math.min(maxD, clip.inPoint + (timeRef.current - clip.start)));
+                if (!el.onseeked) {
+                  el.onseeked = () => drawFrame(timeRef.current);
+                }
+                if (Math.abs(el.currentTime - tgt) > 0.35) {
+                  try {
+                    el.currentTime = tgt;
+                  } catch {}
+                }
+              }
+            }
+          }
           drawFrame(timeRef.current);
           syncDom(timeRef.current);
         }

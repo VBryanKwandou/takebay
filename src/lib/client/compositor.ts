@@ -48,142 +48,29 @@ function drawProceduralScene(
   clip: TimelineClip,
   asset: MediaAsset | undefined,
   localTime: number,
-  globalTime: number,
 ) {
-  const src = clip.src || asset?.src || "procedural://cam-a";
-  const palette = asset?.palette ?? (src.includes("cam-b") ? ["#152429", "#26A9E0", "#DCE7EE"] : src.includes("broll") ? ["#1B1D22", "#E5A428", "#C8CCD4"] : ["#1F2B38", "#D8893A", "#E9D9C3"]);
+  const palette = asset?.palette ?? ["#14171D", "#E5A428", "#F2F0EA"];
 
-  // Subtle architectural studio backdrop (flat multi-plane, no purple glow)
-  ctx.fillStyle = palette[0];
+  // Clean neutral broadcast video slate (shown briefly while real MP4 frames buffer)
+  ctx.fillStyle = "#101216";
   ctx.fillRect(-w / 2, -h / 2, w, h);
 
-  // Back wall acoustic slats
-  const slatCount = src.includes("cam-b") ? 14 : 10;
-  ctx.fillStyle = "rgba(255,255,255,0.035)";
-  const slatW = w / (slatCount * 2.1);
-  for (let i = 0; i < slatCount; i++) {
-    const sx = -w / 2 + (w / slatCount) * i + slatW * 0.4;
-    ctx.fillRect(sx, -h / 2, slatW, h);
-  }
+  ctx.strokeStyle = "#272B35";
+  ctx.lineWidth = Math.max(1, w * 0.002);
+  ctx.strokeRect(-w * 0.44, -h * 0.42, w * 0.88, h * 0.84);
 
-  // Horizon / desk surface plane
-  ctx.fillStyle = "rgba(0,0,0,0.34)";
-  ctx.fillRect(-w / 2, h * 0.16, w, h * 0.36);
-  ctx.fillStyle = "rgba(255,255,255,0.09)";
-  ctx.fillRect(-w / 2, h * 0.16, w, Math.max(2, h * 0.004));
-
-  const breath = Math.sin(globalTime * 1.4) * (h * 0.008);
-
-  if (src.includes("broll")) {
-    // Macro hardware desk insert (waveform card + timeline monitor geometry)
-    const cw = w * 0.62;
-    const ch = h * 0.48;
-    ctx.fillStyle = "#101216";
-    ctx.strokeStyle = "#373D4B";
-    ctx.lineWidth = Math.max(2, w * 0.003);
-    ctx.beginPath();
-    ctx.roundRect(-cw / 2, -ch / 2, cw, ch, Math.min(w, h) * 0.025);
-    ctx.fill();
-    ctx.stroke();
-
-    // Animated frequency bars inside B-roll monitor
-    const barCount = 28;
-    const gap = cw * 0.012;
-    const bw = (cw * 0.84 - gap * (barCount - 1)) / barCount;
-    for (let i = 0; i < barCount; i++) {
-      const amp = 0.18 + 0.72 * Math.abs(Math.sin(globalTime * 4.2 + i * 0.45));
-      const bh = ch * 0.46 * amp;
-      const bx = -cw * 0.42 + i * (bw + gap);
-      ctx.fillStyle = i % 5 === 0 ? "#E5A428" : "#26A9E0";
-      ctx.fillRect(bx, ch * 0.18 - bh, bw, bh);
-    }
-
-    ctx.fillStyle = "#F2F0EA";
-    ctx.font = `600 ${Math.round(Math.min(w, h) * 0.04)}px monospace`;
-    ctx.textAlign = "left";
-    ctx.fillText("LIVE FEED // B-ROLL", -cw * 0.42, -ch * 0.28);
-  } else {
-    // Stylized documentary studio subject framing (Cam A close, Cam B wide)
-    const isWide = src.includes("cam-b");
-    const scaleFactor = isWide ? 0.72 : 1.0;
-
-    // Key light soft circle behind subject
-    ctx.fillStyle = `${palette[1]}18`;
-    ctx.beginPath();
-    ctx.arc(isWide ? -w * 0.14 : w * 0.08, -h * 0.08, Math.min(w, h) * 0.34, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Subject silhouette (clean geometric cinema stand-in)
-    const sx = isWide ? -w * 0.18 : 0;
-    const bodyW = Math.min(w, h) * 0.36 * scaleFactor;
-    const bodyH = h * 0.46 * scaleFactor;
-    ctx.fillStyle = isWide ? "#1E2A32" : "#262321";
-    ctx.beginPath();
-    ctx.roundRect(sx - bodyW / 2, h * 0.04 + breath, bodyW, bodyH, bodyW * 0.42);
-    ctx.fill();
-
-    // Head silhouette
-    const headR = Math.min(w, h) * 0.115 * scaleFactor;
-    ctx.fillStyle = isWide ? "#C9B09A" : "#D3B9A3";
-    ctx.beginPath();
-    ctx.arc(sx, -h * 0.07 + breath, headR, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Rim light edge
-    ctx.strokeStyle = palette[1];
-    ctx.lineWidth = Math.max(2, w * 0.004);
-    ctx.beginPath();
-    ctx.arc(sx, -h * 0.07 + breath, headR, -Math.PI * 0.7, Math.PI * 0.15);
-    ctx.stroke();
-
-    // Desk boom mic arm
-    ctx.strokeStyle = "#111317";
-    ctx.lineWidth = Math.max(4, Math.min(w, h) * 0.015);
-    ctx.beginPath();
-    ctx.moveTo(w * 0.45, h * 0.32);
-    ctx.lineTo(sx + headR * 1.1, h * 0.05 + breath);
-    ctx.stroke();
-    ctx.fillStyle = "#E5A428";
-    ctx.beginPath();
-    ctx.arc(sx + headR * 1.1, h * 0.05 + breath, Math.max(4, Math.min(w, h) * 0.016), 0, Math.PI * 2);
-    ctx.fill();
-
-    if (isWide) {
-      // Second chair/host silhouette for wide multicam angle
-      const hx = w * 0.22;
-      ctx.fillStyle = "#22262E";
-      ctx.beginPath();
-      ctx.roundRect(hx - bodyW * 0.42, h * 0.08 - breath * 0.5, bodyW * 0.84, bodyH * 0.9, bodyW * 0.35);
-      ctx.fill();
-      ctx.fillStyle = "#BFA792";
-      ctx.beginPath();
-      ctx.arc(hx, -h * 0.04 - breath * 0.5, headR * 0.9, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  // Camera HUD corner metadata (clean technical register marks with safe inset for scaled 9:16 crops)
-  const padX = Math.round(w * 0.085);
-  const padY = Math.round(h * 0.085);
-  const fSize = Math.max(10, Math.round(Math.min(w, h) * 0.024));
-  ctx.font = `600 ${fSize}px monospace`;
-  ctx.textBaseline = "top";
-  ctx.textAlign = "left";
-  ctx.fillStyle = "rgba(9,10,12,0.58)";
-  const badgeText = `${asset?.cameraLabel ?? "CAM"} · ${asset?.name ?? clip.name}`;
-  const tw = ctx.measureText(badgeText).width;
-  ctx.fillRect(-w / 2 + padX, -h / 2 + padY, tw + 18, fSize + 12);
+  const label = asset?.name ?? clip.name;
+  const mainSize = Math.max(12, Math.round(Math.min(w, h) * 0.042));
   ctx.fillStyle = "#F2F0EA";
-  ctx.fillText(badgeText, -w / 2 + padX + 9, -h / 2 + padY + 6);
+  ctx.font = `600 ${mainSize}px monospace`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, 0, -mainSize * 0.55);
 
-  // Subtle REC/TAKE marker right side
-  const tcText = `${localTime.toFixed(2).padStart(5, "0")}s`;
-  ctx.textAlign = "right";
-  const tcw = ctx.measureText(tcText).width;
-  ctx.fillStyle = "rgba(9,10,12,0.58)";
-  ctx.fillRect(w / 2 - padX - tcw - 18, -h / 2 + padY, tcw + 18, fSize + 12);
+  const subSize = Math.max(10, Math.round(Math.min(w, h) * 0.026));
   ctx.fillStyle = palette[1];
-  ctx.fillText(tcText, w / 2 - padX - 9, -h / 2 + padY + 6);
+  ctx.font = `500 ${subSize}px monospace`;
+  ctx.fillText(`BUFFERING VIDEO · ${localTime.toFixed(2)}s`, 0, mainSize * 0.85);
 }
 
 function drawCaptionClip(
@@ -502,11 +389,34 @@ export function renderSequenceFrame(
 
     const mediaEl = clip.assetId ? opts.mediaCache?.get(clip.assetId) : undefined;
     if (mediaEl instanceof HTMLVideoElement && mediaEl.readyState >= 2) {
-      ctx.drawImage(mediaEl, -dw / 2, -dh / 2, dw, dh);
-    } else if (mediaEl instanceof HTMLImageElement && mediaEl.complete) {
-      ctx.drawImage(mediaEl, -dw / 2, -dh / 2, dw, dh);
+      const vw = mediaEl.videoWidth || dw;
+      const vh = mediaEl.videoHeight || dh;
+      const cov = Math.max(dw / vw, dh / vh);
+      const sw = dw / cov;
+      const sh = dh / cov;
+      ctx.drawImage(mediaEl, (vw - sw) / 2, (vh - sh) / 2, sw, sh, -dw / 2, -dh / 2, dw, dh);
+      // Clean broadcast metadata badge on active footage
+      const badgePad = Math.round(Math.min(dw, dh) * 0.055);
+      const bf = Math.max(10, Math.round(Math.min(dw, dh) * 0.025));
+      ctx.filter = "none";
+      ctx.font = `600 ${bf}px monospace`;
+      ctx.textBaseline = "top";
+      ctx.textAlign = "left";
+      const tag = `${asset?.cameraLabel ?? "VID"} · ${asset?.name ?? clip.name}`;
+      const tw = ctx.measureText(tag).width;
+      ctx.fillStyle = "rgba(9,10,12,0.62)";
+      ctx.fillRect(-dw / 2 + badgePad, -dh / 2 + badgePad, tw + 14, bf + 10);
+      ctx.fillStyle = "#F2F0EA";
+      ctx.fillText(tag, -dw / 2 + badgePad + 7, -dh / 2 + badgePad + 5);
+    } else if (mediaEl instanceof HTMLImageElement && mediaEl.complete && mediaEl.naturalWidth > 0) {
+      const iw = mediaEl.naturalWidth;
+      const ih = mediaEl.naturalHeight;
+      const cov = Math.max(dw / iw, dh / ih);
+      const sw = dw / cov;
+      const sh = dh / cov;
+      ctx.drawImage(mediaEl, (iw - sw) / 2, (ih - sh) / 2, sw, sh, -dw / 2, -dh / 2, dw, dh);
     } else {
-      drawProceduralScene(ctx, dw, dh, clip, asset, evalState.sourceTime, opts.timeSec);
+      drawProceduralScene(ctx, dw, dh, clip, asset, evalState.sourceTime);
     }
 
     ctx.restore();

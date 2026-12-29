@@ -84,14 +84,66 @@ export default function ClipperPage() {
     probe.src = url;
   };
 
-  const handleGenerate = (e: React.FormEvent) => {
+  const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const proj = buildClipperProject(localAsset);
+    let assetForRun = localAsset;
+    const trimmedUrl = sourceUrl.trim();
+    if (trimmedUrl && /^https?:\/\//i.test(trimmedUrl)) {
+      setOpenError("");
+      try {
+        const pr = await fetch("/api/media/probe", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: trimmedUrl }),
+        });
+        const info = (await pr.json()) as {
+          ok?: boolean;
+          name?: string;
+          duration?: number;
+          width?: number;
+          height?: number;
+          sizeBytes?: number;
+          requiresLocalBridge?: boolean;
+          error?: string;
+        };
+        if (info.ok) {
+          assetForRun = {
+            id: genId("asset"),
+            name: info.name || "imported.mp4",
+            kind: "video",
+            src: trimmedUrl,
+            sourceUrl: trimmedUrl,
+            sizeBytes: info.sizeBytes,
+            duration: info.duration || 15,
+            width: info.width || 1280,
+            height: info.height || 720,
+            fps: 30,
+            hasAudio: true,
+            speaker: "Speaker 1",
+            cameraLabel: "URL",
+            takes: 1,
+            waveform: Array.from({ length: 64 }, (_, i) => Number((0.25 + 0.65 * Math.abs(Math.sin(i * 0.35))).toFixed(2))),
+            transcript: [],
+            tags: ["url-import"],
+            addedAt: Date.now(),
+          };
+          setLocalAsset(assetForRun);
+        } else if (info.requiresLocalBridge) {
+          setOpenError("Video page URL detected (use packages/mcp-bridge/takebay-mcp.mjs for yt-dlp + FFmpeg download).");
+        } else if (info.error) {
+          setOpenError(info.error);
+        }
+      } catch {
+        setOpenError("Could not probe video URL. Check network or try uploading locally.");
+      }
+    }
+
+    const proj = buildClipperProject(assetForRun);
     const next = generateShortCandidates(proj, {
       count,
       aspectRatio: "9:16",
       captionLook: look,
-      assetId: localAsset?.id,
+      assetId: assetForRun?.id,
     });
     setCandidates(next);
     setSelected(new Set(next.slice(0, 3).map((s) => s.id)));
@@ -108,6 +160,22 @@ export default function ClipperPage() {
       });
       if (res.ok) {
         const data = (await res.json()) as { roomId: string; writeToken: string };
+        const trimmedUrl = sourceUrl.trim();
+        if (trimmedUrl && /^https?:\/\//i.test(trimmedUrl)) {
+          await fetch(`/api/mcp?room=${data.roomId}&token=${data.writeToken}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Agent-Name": "AI Clipper" },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: Date.now(),
+              method: "tools/call",
+              params: {
+                name: "import_video_url",
+                arguments: { url: trimmedUrl, autoEdit: true, style: "viral-shorts", aspectRatio: "9:16" },
+              },
+            }),
+          }).catch(() => {});
+        }
         window.location.assign(`/studio/${data.roomId}#token=${data.writeToken}`);
       } else {
         setOpenError("Could not create a live Studio room. Retry when connected.");

@@ -137,7 +137,10 @@ export interface MediaAsset {
   id: string;
   name: string;
   kind: "video" | "audio" | "image";
-  src: string; // URL, blob URL, data URL, or procedural://<key>
+  src: string; // URL, blob URL, data URL, or /media/<file>
+  sourceUrl?: string; // original remote URL if imported from web
+  sizeBytes?: number;
+  mime?: string;
   duration: number; // seconds
   width: number;
   height: number;
@@ -148,6 +151,8 @@ export interface MediaAsset {
   takes?: number;
   waveform: number[]; // normalized 0..1 peaks
   palette?: [string, string, string];
+  silenceIntervals?: Array<{ start: number; end: number }>;
+  sceneCuts?: number[];
   transcript: TranscriptWord[];
   tags: string[];
   addedAt: number;

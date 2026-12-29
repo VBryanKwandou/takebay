@@ -23,6 +23,7 @@ interface StagePlayerProps {
   isPlaying: boolean;
   muted: boolean;
   ecoMode: boolean;
+  mediaVersion?: number;
   selectedClipId: string | null;
   mediaCache: React.MutableRefObject<Map<string, HTMLVideoElement | HTMLImageElement>>;
   onTogglePlay: () => void;
@@ -47,6 +48,7 @@ export function StagePlayer({
   isPlaying,
   muted,
   ecoMode,
+  mediaVersion = 0,
   selectedClipId,
   mediaCache,
   onTogglePlay,
@@ -59,6 +61,7 @@ export function StagePlayer({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{ x: number; y: number } | null>(null);
   const [safeZone, setSafeZone] = useState(false);
+  const [seekTick, setSeekTick] = useState(0);
 
   const seq = getActiveSequence(project);
   const stageCursor = project.cursors.find((c) => c.active && typeof c.stageX === "number");
@@ -78,20 +81,41 @@ export function StagePlayer({
       canvas.height = rh;
     }
 
-    // Sync any real HTMLVideoElement sources in cache
+    // Sync real HTMLVideoElement playback & seeking cleanly
+    const activeIds = new Set<string>();
     for (const clip of seq.clips) {
-      if (clip.assetId && playheadTime >= clip.start && playheadTime < clip.start + clip.duration) {
+      if (clip.kind !== "audio" && clip.assetId && playheadTime >= clip.start && playheadTime < clip.start + clip.duration) {
+        activeIds.add(clip.assetId);
         const el = mediaCache.current.get(clip.assetId);
         if (el instanceof HTMLVideoElement) {
-          const target = clip.inPoint + (playheadTime - clip.start) * clip.speed.rate;
-          if (Math.abs(el.currentTime - target) > 0.12) {
+          el.muted = muted;
+          el.playbackRate = Math.max(0.25, Math.min(4, clip.speed.rate || 1));
+          const maxDur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration - 0.05 : 9999;
+          const rawTarget = clip.inPoint + (playheadTime - clip.start) * (clip.speed.rate || 1);
+          const target = Math.max(0, Math.min(maxDur, rawTarget));
+          if (!el.onseeked) {
+            el.onseeked = () => setSeekTick((t) => t + 1);
+          }
+          if (Math.abs(el.currentTime - target) > (isPlaying ? 0.28 : 0.08)) {
             try {
               el.currentTime = target;
             } catch {
-              // ignore seek error before metadata
+              // ignore seek before metadata
             }
           }
+          if (isPlaying && el.paused && el.readyState >= 2) {
+            void el.play().catch(() => {});
+          } else if (!isPlaying && !el.paused) {
+            el.pause();
+          }
         }
+      }
+    }
+
+    // Pause inactive videos to conserve memory/CPU
+    for (const [id, el] of mediaCache.current.entries()) {
+      if (!activeIds.has(id) && el instanceof HTMLVideoElement && !el.paused) {
+        el.pause();
       }
     }
 
@@ -104,7 +128,7 @@ export function StagePlayer({
       ecoMode,
       mediaCache: mediaCache.current,
     });
-  }, [project, seq, playheadTime, selectedClipId, safeZone, ecoMode, mediaCache]);
+  }, [project, seq, playheadTime, selectedClipId, safeZone, ecoMode, muted, isPlaying, mediaVersion, seekTick, mediaCache]);
 
   const handleFullscreen = () => {
     if (!wrapRef.current) return;
@@ -150,8 +174,12 @@ export function StagePlayer({
             <div
               className="pointer-events-none absolute z-20 flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#090A0C] transition-transform duration-200"
               style={{
-                left: `${Math.min(72, Math.max(8, (stageCursor.stageX ?? 0.65) * 100))}%`,
-                top: `${seq.height > seq.width ? 89 : Math.min(82, Math.max(10, (stageCursor.stageY ?? 0.72) * 100))}%`,
+                ...(seq.height > seq.width
+                  ? { right: "8px", left: "auto", bottom: "10px" }
+                  : {
+                      left: `${Math.min(68, Math.max(8, (stageCursor.stageX ?? 0.65) * 100))}%`,
+                      top: `${Math.min(82, Math.max(10, (stageCursor.stageY ?? 0.72) * 100))}%`,
+                    }),
                 backgroundColor: CREW_COLORS[stageCursor.role],
               }}
             >

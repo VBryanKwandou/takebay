@@ -38,6 +38,9 @@ export function InspectorPanel({
   const [copied, setCopied] = useState(false);
   const [testResult, setTestResult] = useState<string>("");
   const [testing, setTesting] = useState(false);
+  const [mcpAutoEditUrl, setMcpAutoEditUrl] = useState(
+    "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/friday.mp4",
+  );
   const [origin, setOrigin] = useState("https://takebay.vercel.app");
 
   React.useEffect(() => {
@@ -95,6 +98,47 @@ export function InspectorPanel({
     }
   };
 
+  const runLiveMcpUrlAutoEdit = async () => {
+    if (!roomId || !writeToken) {
+      setTestResult("Create a synced room first.");
+      return;
+    }
+    const targetUrl = mcpAutoEditUrl.trim();
+    if (!targetUrl) {
+      setTestResult("Enter a video URL first.");
+      return;
+    }
+    setTesting(true);
+    setTestResult("Calling MCP import_video_url (autoEdit: true)...");
+    try {
+      const rpc = {
+        jsonrpc: "2.0",
+        id: Date.now(),
+        method: "tools/call",
+        params: {
+          name: "import_video_url",
+          arguments: {
+            url: targetUrl,
+            autoEdit: true,
+            style: "viral-shorts",
+            aspectRatio: "9:16",
+          },
+        },
+      };
+      const res = await fetch(mcpUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Agent-Name": "Inspector MCP Test" },
+        body: JSON.stringify(rpc),
+      });
+      const json = await res.json();
+      setTestResult(JSON.stringify(json.result?.structuredContent ?? json, null, 2));
+    } catch (err) {
+      setTestResult(err instanceof Error ? err.message : "MCP URL auto-edit failed");
+    } finally {
+      setTesting(false);
+    }
+  };
+
   const addKeyframe = (property: "x" | "y" | "scale" | "rotation" | "opacity" | "volume", value: number) => {
     if (!clip) return;
     const localTime = Math.max(0, Math.min(clip.duration, playheadTime - clip.start));
@@ -112,7 +156,7 @@ export function InspectorPanel({
       className={
         mobileMode
           ? "flex h-full min-h-0 w-full flex-col bg-[var(--bg-panel)]"
-          : "hidden w-[292px] shrink-0 flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-panel)] xl:flex"
+          : "hidden w-[256px] shrink-0 flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-panel)] lg:flex xl:w-[292px]"
       }
     >
       <div className="flex h-9 shrink-0 items-center border-b border-[var(--border-hairline)] bg-[var(--bg-base)] px-1">
@@ -162,6 +206,29 @@ export function InspectorPanel({
               <Play className="h-3.5 w-3.5" />
               {testing ? "Running MCP Call..." : "Run Live MCP Split Call"}
             </button>
+
+            <div className="space-y-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-base)] p-2">
+              <label className="block text-[10.5px] font-semibold text-[var(--ink-secondary)]">
+                Live MCP URL Auto-Edit
+              </label>
+              <input
+                type="url"
+                value={mcpAutoEditUrl}
+                onChange={(e) => setMcpAutoEditUrl(e.target.value)}
+                placeholder="https://.../video.mp4"
+                aria-label="MCP auto-edit video URL"
+                className="h-7 w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 font-mono text-[10px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={runLiveMcpUrlAutoEdit}
+                disabled={testing || !mcpAutoEditUrl.trim()}
+                className="flex h-7 w-full items-center justify-center gap-1.5 rounded border border-[var(--accent)]/60 bg-[var(--bg-elevated)] text-[11px] font-semibold text-[var(--ink-primary)] hover:border-[var(--accent)] disabled:opacity-50"
+              >
+                <Play className="h-3 w-3 text-[var(--accent)]" />
+                {testing ? "Running..." : "Run Live MCP URL Auto-Edit"}
+              </button>
+            </div>
 
             {testResult && (
               <pre className="max-h-48 overflow-auto rounded-md border border-[var(--border-hairline)] bg-[var(--bg-void)] p-2 font-mono text-[10px] text-[var(--ink-secondary)]">

@@ -13,6 +13,8 @@
     "audit:slop": "node scripts/audit-slop.mjs"
   },
   "dependencies": {
+    "@ffmpeg/ffmpeg": "^0.12.15",
+    "@ffmpeg/util": "^0.12.2",
     "@neondatabase/serverless": "^1.0.1",
     "@solana/web3.js": "^1.98.2",
     "clsx": "^2.1.1",

@@ -513,6 +513,290 @@ export function buildStyleProfileOps(
   };
 }
 
+export type AutoEditStyle = "viral-shorts" | "youtube-fast" | "podcast-clean" | "cinematic";
+
+export interface AutoEditOptions {
+  assetId?: string;
+  style?: AutoEditStyle;
+  aspectRatio?: AspectRatio;
+  targetDurationSec?: number;
+  captionLook?: CaptionLook;
+  addMusic?: boolean;
+  silenceIntervals?: Array<{ start: number; end: number }>;
+  sceneCuts?: number[];
+  clearExisting?: boolean;
+}
+
+export function buildAutoEditPlan(project: TakebayProject, options: AutoEditOptions = {}): AutomationPlan {
+  const seq = getActiveSequence(project);
+  const v1 = seq.tracks.find((t) => t.kind === "video") ?? seq.tracks[1] ?? seq.tracks[0];
+  const v2 = seq.tracks.find((t) => t.kind === "overlay");
+  const t1 = seq.tracks.find((t) => t.kind === "text");
+  const a1 = seq.tracks.find((t) => t.kind === "audio");
+  const a2 = seq.tracks.find((t) => t.label === "A2");
+
+  const asset =
+    (options.assetId ? project.assets.find((a) => a.id === options.assetId) : undefined) ??
+    project.assets.find((a) => a.kind === "video") ??
+    project.assets[0];
+
+  if (!asset) {
+    return {
+      ops: [],
+      crewSteps: [makeStep("logger", "Logger", "No media found", "Import a video URL or upload a file first.", undefined, "error")],
+      summary: "No video asset available to auto-edit.",
+    };
+  }
+
+  const style: AutoEditStyle = options.style ?? "viral-shorts";
+  const aspectRatio: AspectRatio =
+    options.aspectRatio ?? (style === "viral-shorts" ? "9:16" : "16:9");
+  const captionLook: CaptionLook =
+    options.captionLook ?? (style === "cinematic" ? "clean" : style === "podcast-clean" ? "boxed" : "bold-pop");
+  const lut: ColorLut =
+    style === "cinematic" ? "cinema-teal" : style === "viral-shorts" ? "vivid-clean" : style === "youtube-fast" ? "warm-kodak" : "muted-doc";
+  const transition: TransitionPreset =
+    style === "cinematic" ? "crossfade" : style === "viral-shorts" ? "zoom-in" : style === "youtube-fast" ? "flash" : "none";
+  const pacingSec =
+    style === "viral-shorts" ? 2.2 : style === "youtube-fast" ? 2.8 : style === "cinematic" ? 3.5 : 4.0;
+
+  const totalSrc = Math.max(1.0, asset.duration);
+  const targetMax = Math.max(3, Math.min(180, options.targetDurationSec ?? Math.min(totalSrc, style === "viral-shorts" ? 24 : 45)));
+
+  const silences = (options.silenceIntervals ?? asset.silenceIntervals ?? [])
+    .filter((s) => Number.isFinite(s.start) && Number.isFinite(s.end) && s.end > s.start)
+    .sort((a, b) => a.start - b.start);
+
+  const sceneCuts = Array.from(
+    new Set(
+      (options.sceneCuts ?? asset.sceneCuts ?? [])
+        .filter((t) => Number.isFinite(t) && t > 0.4 && t < totalSrc - 0.4)
+        .map((t) => Number(t.toFixed(2))),
+    ),
+  ).sort((a, b) => a - b);
+
+  const segments: Array<{ start: number; duration: number; reason: string }> = [];
+
+  if (silences.length > 0) {
+    let cursor = 0;
+    for (const gap of silences) {
+      const dur = gap.start - cursor;
+      if (dur >= 0.45) {
+        segments.push({ start: Number(cursor.toFixed(2)), duration: Number(dur.toFixed(2)), reason: "speech" });
+      }
+      cursor = Math.max(cursor, gap.end);
+    }
+    if (totalSrc - cursor >= 0.45) {
+      segments.push({ start: Number(cursor.toFixed(2)), duration: Number((totalSrc - cursor).toFixed(2)), reason: "speech" });
+    }
+  } else if (sceneCuts.length >= 2) {
+    const boundaries = [0, ...sceneCuts, totalSrc];
+    for (let i = 0; i < boundaries.length - 1; i++) {
+      const s = boundaries[i];
+      const e = boundaries[i + 1];
+      if (e - s >= 0.6) {
+        segments.push({ start: Number(s.toFixed(2)), duration: Number((e - s).toFixed(2)), reason: "scene" });
+      }
+    }
+  } else {
+    let cursor = 0;
+    let idx = 0;
+    while (cursor < totalSrc - 0.4 && idx < 12) {
+      const remaining = totalSrc - cursor;
+      const segDur = remaining < pacingSec * 1.25 ? remaining : pacingSec;
+      segments.push({ start: Number(cursor.toFixed(2)), duration: Number(segDur.toFixed(2)), reason: "beat" });
+      cursor += segDur;
+      idx += 1;
+    }
+  }
+
+  // Cap total duration while keeping at least 1 segment
+  const finalSegs: typeof segments = [];
+  let acc = 0;
+  for (const seg of segments) {
+    if (finalSegs.length > 0 && acc >= targetMax) break;
+    const clampedDur = Math.max(0.4, Math.min(seg.duration, totalSrc - seg.start));
+    if (clampedDur < 0.35) continue;
+    finalSegs.push({ ...seg, duration: Number(clampedDur.toFixed(2)) });
+    acc += clampedDur;
+    if (finalSegs.length >= 16) break;
+  }
+
+  if (!finalSegs.length) {
+    finalSegs.push({ start: 0, duration: Number(Math.min(10, totalSrc).toFixed(2)), reason: "full" });
+  }
+
+  const ops: ProjectOp[] = [{ type: "set_aspect_ratio", sequenceId: seq.id, aspectRatio }];
+
+  if (options.clearExisting !== false) {
+    for (const existing of seq.clips) {
+      if (
+        existing.trackId === v1.id ||
+        (v2 && existing.trackId === v2.id) ||
+        (t1 && existing.trackId === t1.id) ||
+        (a1 && existing.trackId === a1.id) ||
+        (options.addMusic !== false && a2 && existing.trackId === a2.id)
+      ) {
+        ops.push({ type: "delete_clip", sequenceId: seq.id, clipId: existing.id });
+      }
+    }
+  }
+
+  let tl = 0;
+  const tagColors = ["#E5A428", "#26B87A", "#26A9E0", "#5E8BE0"];
+  finalSegs.forEach((seg, i) => {
+    const clip = cloneClipDefaults({
+      id: genId("clip"),
+      trackId: v1.id,
+      kind: "video",
+      name: `${asset.name} #${i + 1}`,
+      assetId: asset.id,
+      src: asset.src,
+      start: Number(tl.toFixed(2)),
+      duration: seg.duration,
+      inPoint: seg.start,
+      colorTag: tagColors[i % tagColors.length],
+      color: { lut, exposure: 0, contrast: 8, saturation: style === "viral-shorts" ? 10 : 4, temperature: 0, highlights: 0, vignette: style === "cinematic" ? 18 : 0 },
+      transitionIn: i > 0 ? { preset: transition, duration: 0.25 } : { preset: "none", duration: 0 },
+      keyframes:
+        style === "viral-shorts" && i % 2 === 0
+          ? [
+              { id: genId("kf"), time: 0, property: "scale", value: 1.0, easing: "ease-out" },
+              { id: genId("kf"), time: seg.duration, property: "scale", value: 1.08, easing: "ease-in-out" },
+            ]
+          : [],
+    });
+    ops.push({ type: "add_clip", sequenceId: seq.id, clip });
+
+    if (asset.hasAudio && a1) {
+      ops.push({
+        type: "add_clip",
+        sequenceId: seq.id,
+        clip: cloneClipDefaults({
+          id: genId("aud"),
+          trackId: a1.id,
+          kind: "audio",
+          name: `${asset.name} Audio #${i + 1}`,
+          assetId: asset.id,
+          src: asset.src,
+          start: Number(tl.toFixed(2)),
+          duration: seg.duration,
+          inPoint: seg.start,
+          audio: { volume: 1.0, muted: false, fadeIn: 0.05, fadeOut: 0.05, duckUnderDialogue: false, voicePreset: "broadcast" },
+        }),
+      });
+    }
+
+    if (t1) {
+      const segWords = asset.transcript.filter((w) => !w.cut && w.start >= seg.start && w.start < seg.start + seg.duration);
+      if (segWords.length > 0) {
+        ops.push({
+          type: "add_clip",
+          sequenceId: seq.id,
+          clip: cloneClipDefaults({
+            id: genId("cap"),
+            trackId: t1.id,
+            kind: "caption",
+            name: `Cap #${i + 1}`,
+            assetId: asset.id,
+            start: Number(tl.toFixed(2)),
+            duration: seg.duration,
+            inPoint: seg.start,
+            text: segWords.map((w) => w.text).join(" "),
+            words: segWords,
+            captionStyle: { ...DEFAULT_CAPTION_STYLE, look: captionLook },
+          }),
+        });
+      }
+    }
+
+    tl = Number((tl + seg.duration).toFixed(2));
+  });
+
+  if (t1) {
+    ops.push({
+      type: "add_clip",
+      sequenceId: seq.id,
+      clip: cloneClipDefaults({
+        id: genId("txt"),
+        trackId: t1.id,
+        kind: "text",
+        name: "Auto Hook Title",
+        start: 0.05,
+        duration: Math.min(2.6, tl),
+        text: asset.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").toUpperCase().slice(0, 28),
+        subtext: `${style.toUpperCase()} · ${aspectRatio}`,
+        transform: { ...cloneClipDefaults({ id: "t", trackId: t1.id, kind: "text", name: "", start: 0, duration: 1 }).transform, y: -0.62 },
+      }),
+    });
+  }
+
+  if (options.addMusic !== false && a2) {
+    const musicTrack = style === "cinematic" ? "doc-felt" : style === "viral-shorts" ? "drive-cut" : "slate-pulse";
+    ops.push({
+      type: "add_clip",
+      sequenceId: seq.id,
+      clip: cloneClipDefaults({
+        id: genId("mus"),
+        trackId: a2.id,
+        kind: "audio",
+        name: `${musicTrack} (CC0)`,
+        src: `synth://${musicTrack}`,
+        start: 0,
+        duration: Math.max(4, tl),
+        audio: { volume: 0.28, muted: false, fadeIn: 0.5, fadeOut: 0.9, duckUnderDialogue: true, voicePreset: "natural" },
+      }),
+    });
+  }
+
+  const now = Date.now();
+  const modeLabel = silences.length > 0 ? `${silences.length} silence gaps removed` : sceneCuts.length >= 2 ? `${sceneCuts.length} scene cuts aligned` : `${finalSegs.length} rhythmic cuts`;
+  const steps: CrewStep[] = [
+    makeStep("logger", "Logger", `Ingested ${asset.name}`, `${asset.duration.toFixed(1)}s · ${asset.width}x${asset.height}`, asset.duration),
+    makeStep("director", "Director", `Auto-edit: ${style}`, `${aspectRatio} · ${modeLabel}`),
+    makeStep("editor", "Editor", `${finalSegs.length} real cuts`, `LUT ${lut} · ${tl.toFixed(1)}s total`),
+  ];
+  steps.forEach((s) => ops.push({ type: "add_crew_step", step: s }));
+
+  ops.push(
+    {
+      type: "move_cursor",
+      cursor: {
+        id: "cur_editor",
+        role: "editor",
+        label: "Editor",
+        timeSec: Number((tl * 0.45).toFixed(2)),
+        trackId: v1.id,
+        tool: "scissors",
+        statusText: `${finalSegs.length} auto cuts`,
+        active: true,
+        updatedAt: now,
+      },
+    },
+    {
+      type: "move_cursor",
+      cursor: {
+        id: "cur_director",
+        role: "director",
+        label: "Director",
+        timeSec: 0.2,
+        trackId: v1.id,
+        tool: "assistant",
+        statusText: `${style} ready`,
+        active: true,
+        updatedAt: now,
+      },
+    },
+    { type: "set_analyzing", analyzing: { active: false, label: "", etaSec: 0 } },
+  );
+
+  return {
+    ops,
+    crewSteps: steps,
+    summary: `Auto-edited ${asset.name} into ${finalSegs.length} cuts (${tl.toFixed(1)}s, ${aspectRatio}, ${modeLabel}, LUT ${lut}).`,
+  };
+}
+
 export interface InterpretedCommand extends AutomationPlan {
   reply: string;
 }

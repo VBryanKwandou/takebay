@@ -12,6 +12,7 @@ import {
   RoomStoreAdapter,
   handleMcpRequestWithStore,
 } from "../../src/lib/engine/mcp-core";
+import { handleMediaProxy, probeRemoteMediaUrl } from "./media-probe";
 
 export interface Env {
   ROOM_HUB: DurableObjectNamespace<RoomHub>;
@@ -568,6 +569,7 @@ function makeStoreAdapter(env: Env): RoomStoreAdapter {
       const stub = env.ROOM_HUB.getByName(roomId);
       return stub.applyOps(ops, actor, agentName, summary);
     },
+    probeMediaUrl: probeRemoteMediaUrl,
   };
 }
 
@@ -608,6 +610,23 @@ const worker = {
           startedAt,
           { "Cache-Control": "public, max-age=60" },
         );
+      }
+
+      // Edge streaming CORS/Range media proxy with SSRF protection
+      if (pathname === "/api/media-proxy" && (method === "GET" || method === "HEAD")) {
+        const target = url.searchParams.get("url") || "";
+        return handleMediaProxy(request, target);
+      }
+
+      // Remote media header & MP4 dimension/duration probe
+      if (pathname === "/api/media/probe" && method === "POST") {
+        const body = (await request.json().catch(() => ({}))) as { url?: unknown };
+        const rawUrl = typeof body.url === "string" ? body.url.trim() : "";
+        if (!rawUrl) {
+          return jsonResp({ ok: false, error: "url is required" }, 400, startedAt);
+        }
+        const result = await probeRemoteMediaUrl(rawUrl);
+        return jsonResp(result, result.ok ? 200 : result.requiresLocalBridge ? 200 : 400, startedAt);
       }
 
       // Edge IP locale detection

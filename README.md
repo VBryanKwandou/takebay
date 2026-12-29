@@ -21,7 +21,7 @@ flowchart LR
   Agents[Antigravity / Claude / Cursor / Codex] -->|Streamable HTTP JSON-RPC| Worker
   Worker -->|RPC| DO[(RoomHub Durable Object + SQLite)]
   DO <-->|Hibernatable WebSocket / SSE| Browser
-  Browser -->|Canvas2D + MediaRecorder| WebM[Local WebM Render]
+  Browser -->|Canvas2D / FFmpeg WASM| ExportMedia[Local MP4 / WebM Render]
   Browser -->|FCPXML / XMEML / EDL / CapCut / OTIO| NLE[Premiere / Resolve / Avid / CapCut]
   Browser -->|SHA-256 Memo| Solana[Solana Devnet]
 ```
@@ -30,19 +30,24 @@ flowchart LR
 
 ## Core Features (English)
 
-- **Universal Remote MCP Server (`/api/mcp`)**: Implements MCP `2025-03-26` Streamable HTTP with 32 tools covering project creation, sequence tabs, media registration, take logging, automated rough cuts, up to 30 ranked vertical Shorts, multicam angle switching, transcript editing, caption styling, keyframes, speed curves, color LUTs, CC0 music, live cursor telemetry, `inspect_frame` overlap checks, and NLE exports. Powered by pure Web Standard TypeScript (`src/lib/engine/mcp-core.ts`) running inside Cloudflare Workers.
+- **Universal Remote MCP Server (`/api/mcp`)**: Implements MCP `2025-03-26` Streamable HTTP with 36 tools covering project creation, sequence tabs, media registration, remote video URL probing and auto-edit (`import_video_url`, `auto_edit_video`, `analyze_media_ffmpeg`, `export_ffmpeg_render`), take logging, automated rough cuts, up to 30 ranked vertical Shorts, multicam angle switching, transcript editing, caption styling, keyframes, speed curves, color LUTs, CC0 music, live cursor telemetry, `inspect_frame` overlap checks, and NLE exports. Powered by pure Web Standard TypeScript (`src/lib/engine/mcp-core.ts`) running inside Cloudflare Workers.
+- **Real Video Playback, Streaming Proxy & Browser FFmpeg**:
+  - Ships with real H.264/AAC open-license starter footage in `public/media/` (`cam-a.mp4`, `cam-b.mp4`, `broll-rig.mp4`) and real JPEG filmstrip thumbnails extracted onto timeline tracks (`V1`/`V2`).
+  - Cloudflare Worker provides SSRF-guarded Range-capable streaming proxy (`GET /api/media-proxy?url=...`) and pure-JS MP4 header probe (`POST /api/media/probe`) without buffering full videos in Worker RAM.
+  - Lazy-loaded `@ffmpeg/ffmpeg` WebAssembly runs client-side URL ingest (`silencedetect`) and H.264 MP4 rendering directly in the browser (0 bytes WASM downloaded on initial load).
 - **Zero-Polling Real-Time Sync**: Each room runs in its own SQLite-backed Durable Object (`RoomHub`). Connected Studio tabs receive live updates over Hibernatable WebSockets (`wss://takebay-edge.atlasquant-edge.workers.dev/api/rooms/<roomId>/ws`) with automatic SSE fallback (`/api/rooms/<roomId>/stream`). Automatic `ping`/`pong` responses execute without waking the Durable Object.
-- **Low-Memory Eco Mode (2GB RAM Phones)**: Automatically detects constrained devices (`deviceMemory <= 3`, `hardwareConcurrency <= 4`, reduced motion, or compact width <= 500px), caps internal preview resolution (`480x270` / `306x544`), throttles playback redraws (`20fps` Studio, `15fps` landing demo), pauses off-screen/hidden canvases via `IntersectionObserver` + `visibilitychange`, drops `backdrop-blur` filters, and keeps a manual `ECO` / `HD` toggle in Studio.
-- **Legacy Stdio Bridge (`packages/mcp-bridge/takebay-mcp.mjs`)**: Zero-dependency Node 20+ CLI that forwards stdio JSON-RPC lines to any Takebay `/api/mcp` room URL.
+- **Low-Memory Eco Mode (2GB RAM Phones)**: Automatically detects constrained devices (`deviceMemory <= 3`, `hardwareConcurrency <= 4`, reduced motion, or compact width <= 500px), caps internal preview resolution (`480x270` / `306x544`), throttles playback redraws (`20fps` Studio, `15fps` landing demo), pauses off-screen/hidden canvases via `IntersectionObserver` + `visibilitychange`, skips redundant thumbnail decoders on the landing demo, drops `backdrop-blur` filters, and keeps a manual `ECO` / `HD` toggle in Studio.
+- **Local FFmpeg + yt-dlp MCP Stdio Bridge (`packages/mcp-bridge/takebay-mcp.mjs`)**: Zero-dependency Node 20+ CLI that forwards stdio JSON-RPC to Takebay `/api/mcp`, intercepts `import_video_url`/`auto_edit_video` to download video URLs (including YouTube/TikTok/Vimeo via `yt-dlp`) and run native `ffprobe` + `silencedetect` + `scenedetect`, and intercepts `export_ffmpeg_render` to render verified H.264 MP4 files to disk.
 - **Real-Time Multi-Agent Studio (`/studio`, `/studio/<roomId>`)**:
-  - CapCut-style layout: top bar, narrow icon rail, drawer panel, live `<canvas>` stage, right tabbed inspector, and multi-track timeline (`V2`, `V1`, `T1`, `FX1`, `A1`, `A2`).
+  - CapCut-style layout: top bar, narrow icon rail, drawer panel (with `Import URL with FFmpeg` right in both Crew and Media tabs), live `<canvas>` stage, right tabbed inspector (visible from `1024px+` with live MCP URL auto-edit runner), and multi-track timeline (`V2`, `V1`, `T1`, `FX1`, `A1`, `A2`).
   - Dedicated compact mobile layout keeping the live canvas always visible above a 48px `Timeline` | `Crew & Tools` | `Inspector` switcher.
   - Drag to move, trim edges, split (`S`), delete, ripple delete, markers (`M`), lock/mute/hide tracks, magnetic snap, zoom, undo/redo (`Ctrl+Z` / `Ctrl+Shift+Z`).
   - Built-in Edit by Talking prompt box with Web Speech API voice trigger supporting English and Indonesian commands.
-- **AI Clipper (`/clipper`)**: Scans multi-take footage (or local uploaded videos), scores hooks, generates up to 30 vertical `9:16` Short candidates, and opens selected cuts as ready-to-edit sequence tabs in a live room.
+- **AI Clipper (`/clipper`)**: Probes pasted direct MP4 URLs via `/api/media/probe` or scans local uploaded videos, scores hooks, generates up to 30 vertical `9:16` Short candidates, and opens selected cuts as ready-to-edit sequence tabs in a live room.
 - **6 Original CC0 Synth Tracks + 8 SFX**: Generated deterministically in pure TypeScript (`src/lib/engine/music.ts`) and played live via WebAudio API.
 - **NLE Handoff Exports**:
-  - Browser-native **WebM render** (zero upload)
+  - Browser-native **H.264 MP4 render (FFmpeg WASM)** & **WebM render** (zero server upload)
+  - **FFmpeg CLI render script (`.sh`)** with full `filter_complex`
   - **FCPXML 1.10** (Final Cut Pro, DaVinci Resolve)
   - **XMEML v5** (Adobe Premiere Pro)
   - **CMX 3600 EDL** (Avid Media Composer)
@@ -57,11 +62,12 @@ flowchart LR
 ## Ringkasan Fitur (Bahasa Indonesia)
 
 - **Arsitektur 0.00s CPU Vercel + Cloudflare Workers & Durable Objects**: Seluruh frontend diekspor statis (`output: "export"`) sehingga Vercel melayani file statis murni tanpa serverless/edge function (`0` function). Seluruh endpoint `/api/*` diarahkan ke Cloudflare Worker (`takebay-edge`) dengan penyimpanan **SQLite Durable Object (`RoomHub`)** dan **Hibernatable WebSocket** tanpa polling database.
+- **Video Nyata, Proxy Streaming & FFmpeg**: Klip awal H.264/AAC berlisensi terbuka (`public/media/`), thumbnail filmstrip JPEG asli di timeline, proxy streaming `GET /api/media-proxy` dengan proteksi SSRF, probe header MP4 (`POST /api/media/probe`), `@ffmpeg/ffmpeg` WASM lazy-load di browser (render MP4 H.264 + `silencedetect`), dan bridge lokal `packages/mcp-bridge/takebay-mcp.mjs` (`ffmpeg` + `yt-dlp` untuk YouTube/TikTok/Vimeo).
 - **Mode Hemat RAM 2GB (`ECO` / `HD`)**: Deteksi otomatis perangkat hemat daya, resolusi kanvas adaptif, jeda otomatis saat kanvas tidak terlihat (`IntersectionObserver` & `visibilitychange`), tanpa `backdrop-blur`, dan tetap bisa diubah manual lewat tombol `ECO` / `HD` di Studio.
-- **Server MCP Remote Universal (`/api/mcp`)**: Mendukung protokol MCP `2025-03-26` Streamable HTTP dengan 32 tool untuk Antigravity, Claude Code, Cursor, dan Codex.
-- **Studio Live Bergaya CapCut (`/studio`, `/studio/<roomId>`)**: Multi-track timeline (`V2`, `V1`, `T1`, `FX1`, `A1`, `A2`), keyframe, LUT warna, kurva kecepatan, efek, transisi, teks/caption, editor transkrip interaktif, dan tombol suara Web Speech API.
-- **AI Clipper (`/clipper`)**: Mengubah rekaman panjang atau video lokal menjadi hingga 30 kandidat video pendek vertikal `9:16` lengkap dengan skor hook.
-- **Ekspor Lengkap**: Render WebM lokal di browser, FCPXML (DaVinci Resolve / Final Cut Pro), XMEML (Premiere Pro), CMX 3600 EDL (Avid), draft CapCut Desktop, OpenTimelineIO, SRT, WebVTT, dan JSON.
+- **Server MCP Remote Universal (`/api/mcp`)**: Mendukung protokol MCP `2025-03-26` Streamable HTTP dengan 36 tool termasuk `import_video_url`, `auto_edit_video`, `analyze_media_ffmpeg`, dan `export_ffmpeg_render` untuk Antigravity, Claude Code, Cursor, dan Codex.
+- **Studio Live Bergaya CapCut (`/studio`, `/studio/<roomId>`)**: Multi-track timeline (`V2`, `V1`, `T1`, `FX1`, `A1`, `A2`), Inspector kanan aktif mulai lebar `1024px+`, import URL FFmpeg langsung di tab Crew/Media, keyframe, LUT warna, kurva kecepatan, efek, transisi, teks/caption, editor transkrip interaktif, dan tombol suara Web Speech API.
+- **AI Clipper (`/clipper`)**: Mengubah URL MP4 langsung atau video lokal menjadi hingga 30 kandidat video pendek vertikal `9:16` lengkap dengan skor hook.
+- **Ekspor Lengkap**: Render MP4 H.264 (FFmpeg WASM), WebM lokal di browser, script FFmpeg CLI (`.sh`), FCPXML (DaVinci Resolve / Final Cut Pro), XMEML (Premiere Pro), CMX 3600 EDL (Avid), draft CapCut Desktop, OpenTimelineIO, SRT, WebVTT, dan JSON.
 - **Segel SHA-256 di Solana Devnet**: Verifikasi revisi timeline langsung lewat SPL Memo Program dengan wallet pengguna sendiri (Phantom / Solflare).
 
 ---
@@ -112,7 +118,7 @@ node packages/mcp-bridge/takebay-mcp.mjs "https://takebay.vercel.app/api/mcp?roo
 
 ---
 
-## Complete 32-Tool MCP Reference
+## Complete 36-Tool MCP Reference
 
 | Group | Tool | Purpose |
 | --- | --- | --- |
@@ -148,6 +154,10 @@ node packages/mcp-bridge/takebay-mcp.mjs "https://takebay.vercel.app/api/mcp?roo
 | style | `add_music_or_text` | Add CC0 synth track or styled title overlay |
 | crew | `move_agent_cursor` | Position live agent cursor badge on timeline |
 | crew | `inspect_frame` | Inspect layer bounds and detect text overlap / safe-zone warnings |
+| ffmpeg | `import_video_url` | Probe or download video URL via FFmpeg/`yt-dlp` and optionally auto-edit |
+| ffmpeg | `auto_edit_video` | Auto-cut footage by silences, scene cuts, or pacing preset (`viral-shorts`, `youtube-fast`, `podcast-clean`, `cinematic`) |
+| ffmpeg | `analyze_media_ffmpeg` | Persist `silencedetect` and `scenedetect` timestamps onto a media asset |
+| ffmpeg | `export_ffmpeg_render` | Generate full FFmpeg `filter_complex` command and render verified H.264 MP4 via local bridge |
 
 ---
 
@@ -201,8 +211,9 @@ npx wrangler deploy
 
 ## Honest Limits
 
-- Local browser WebM rendering composites procedural studio footage and user-uploaded local media directly in your tab. External copyrighted URLs are not downloaded server-side.
-- Speech-to-text transcription is mocked via structured multi-take sample transcripts unless word timestamps are supplied through `set_transcript`.
+- Direct MP4/WebM URLs can be streamed via Cloudflare `/api/media-proxy`, probed via `/api/media/probe`, and scanned/rendered locally in the browser with `@ffmpeg/ffmpeg` WASM. Video page URLs (YouTube, TikTok, Vimeo) require the local `packages/mcp-bridge/takebay-mcp.mjs` bridge with `yt-dlp` and `ffmpeg` installed.
+- Starter footage ships as real H.264/AAC open-license MP4 clips under `public/media/` (`cam-a.mp4`, `cam-b.mp4`, `broll-rig.mp4`).
+- Speech-to-text transcription is populated from structured multi-take sample transcripts unless word timestamps are supplied through `set_transcript`.
 - CapCut Desktop draft export writes community `draft_content.json` format; newer encrypted CapCut versions may reject external draft imports.
 - Solana Memo sealing targets `devnet` (`https://api.devnet.solana.com`) and requires a browser wallet extension (Phantom or Solflare).
 

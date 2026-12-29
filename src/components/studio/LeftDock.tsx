@@ -42,9 +42,12 @@ interface LeftDockProps {
   selectedClipId: string | null;
   playheadTime: number;
   commandBusy: boolean;
+  urlBusy?: boolean;
+  urlProgress?: { pct: number; status: string } | null;
   mobileMode?: boolean;
   onDispatch: (ops: ProjectOp[], summary?: string) => void;
   onRunCommand: (prompt: string) => void;
+  onImportUrl?: (url: string, autoEdit: boolean) => void;
   onOpenShort: (candidateId: string) => void;
   onRegisterMediaElement: (assetId: string, el: HTMLVideoElement | HTMLImageElement) => void;
 }
@@ -102,14 +105,18 @@ export function LeftDock({
   selectedClipId,
   playheadTime,
   commandBusy,
+  urlBusy = false,
+  urlProgress = null,
   mobileMode,
   onDispatch,
   onRunCommand,
+  onImportUrl,
   onOpenShort,
   onRegisterMediaElement,
 }: LeftDockProps) {
   const [tab, setTab] = useState<LeftTab>("crew");
   const [prompt, setPrompt] = useState("");
+  const [importUrlInput, setImportUrlInput] = useState("");
   const [expandedStep, setExpandedStep] = useState<string | null>(null);
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
   const [transcriptAssetId, setTranscriptAssetId] = useState<string>(project.assets[0]?.id ?? "");
@@ -241,12 +248,72 @@ export function LeftDock({
     project.assets.find((a) => a.transcript.length > 0) ??
     null;
 
+  const renderUrlImportBox = () => (
+    <div className="space-y-2 rounded-lg border border-[var(--accent)]/45 bg-[var(--bg-base)] p-2.5">
+      <div className="text-[11px] font-semibold text-[var(--ink-primary)]">
+        Import URL with FFmpeg
+      </div>
+      <input
+        type="url"
+        value={importUrlInput}
+        onChange={(e) => setImportUrlInput(e.target.value)}
+        placeholder="https://.../video.mp4"
+        aria-label="Remote video URL"
+        className="h-8 w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 font-mono text-[10.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none"
+      />
+      <div className="grid grid-cols-2 gap-1.5">
+        <button
+          type="button"
+          disabled={urlBusy || !importUrlInput.trim()}
+          onClick={() => onImportUrl?.(importUrlInput, false)}
+          className="min-h-8 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1.5 py-1 text-[10.5px] leading-tight font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] disabled:opacity-45"
+        >
+          {urlBusy ? "Working..." : "Download + Add"}
+        </button>
+        <button
+          type="button"
+          disabled={urlBusy || !importUrlInput.trim()}
+          onClick={() => onImportUrl?.(importUrlInput, true)}
+          className="min-h-8 rounded bg-[var(--accent)] px-1.5 py-1 text-[10.5px] leading-tight font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-45"
+        >
+          URL -&gt; Auto-Edit
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-1">
+        <button
+          type="button"
+          onClick={() => setImportUrlInput("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4")}
+          className="rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--ink-secondary)] hover:border-[var(--accent)]"
+        >
+          flower.mp4 (CC0)
+        </button>
+        <button
+          type="button"
+          onClick={() => setImportUrlInput("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/friday.mp4")}
+          className="rounded border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-mono text-[9.5px] text-[var(--ink-secondary)] hover:border-[var(--accent)]"
+        >
+          friday.mp4 (CC0)
+        </button>
+      </div>
+      {urlProgress && (
+        <div className="space-y-1 pt-0.5">
+          {urlBusy && (
+            <div className="h-1 overflow-hidden rounded-full bg-[var(--bg-elevated)]">
+              <div className="h-full bg-[var(--accent)] transition-[width] duration-150" style={{ width: `${urlProgress.pct}%` }} />
+            </div>
+          )}
+          <p className="font-mono text-[9.5px] leading-snug text-[var(--ink-secondary)]">{urlProgress.status}</p>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <aside
       className={
         mobileMode
           ? "flex h-full min-h-0 w-full flex-1 bg-[var(--bg-panel)]"
-          : "flex min-h-0 shrink-0 border-r border-[var(--border-hairline)] bg-[var(--bg-panel)] md:w-[320px]"
+          : "flex min-h-0 shrink-0 border-r border-[var(--border-hairline)] bg-[var(--bg-panel)] md:w-[272px] xl:w-[308px]"
       }
     >
       {/* Narrow CapCut vertical tool rail */}
@@ -288,6 +355,8 @@ export function LeftDock({
         <div className="flex-1 space-y-3 overflow-y-auto p-3">
           {tab === "crew" && (
             <>
+              {renderUrlImportBox()}
+
               {/* Selects-style chronological step tree */}
               <div className="space-y-1">
                 {project.crewSteps.slice(-8).map((st) => {
@@ -398,6 +467,9 @@ export function LeftDock({
 
           {tab === "media" && (
             <div className="space-y-2.5">
+              {/* Paste Video URL -> Real FFmpeg Download & Auto-Edit */}
+              {renderUrlImportBox()}
+
               <input
                 ref={fileRef}
                 type="file"
