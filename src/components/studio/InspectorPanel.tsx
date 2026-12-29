@@ -136,7 +136,7 @@ export function InspectorPanel({
             <div>
               <div className="mb-1 text-xs font-semibold text-[var(--ink-primary)]">Room MCP Endpoint</div>
               <p className="mb-2 text-[11px] text-[var(--ink-muted)]">
-                Paste into Antigravity, Claude Code, Cursor, or Codex. Edits push live over SSE.
+                Paste into Antigravity, Claude Code, Cursor, or Codex. Edits push live over WebSocket.
               </p>
               <div className="flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-base)] p-1.5">
                 <code className="min-w-0 flex-1 truncate font-mono text-[10px] text-[var(--ink-secondary)]">

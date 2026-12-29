@@ -163,7 +163,8 @@ function drawProceduralScene(
   }
 
   // Camera HUD corner metadata (clean technical register marks with safe inset for scaled 9:16 crops)
-  const pad = Math.round(Math.min(w, h) * 0.065);
+  const padX = Math.round(w * 0.085);
+  const padY = Math.round(h * 0.085);
   const fSize = Math.max(10, Math.round(Math.min(w, h) * 0.024));
   ctx.font = `600 ${fSize}px monospace`;
   ctx.textBaseline = "top";
@@ -171,18 +172,18 @@ function drawProceduralScene(
   ctx.fillStyle = "rgba(9,10,12,0.58)";
   const badgeText = `${asset?.cameraLabel ?? "CAM"} · ${asset?.name ?? clip.name}`;
   const tw = ctx.measureText(badgeText).width;
-  ctx.fillRect(-w / 2 + pad, -h / 2 + pad, tw + 18, fSize + 12);
+  ctx.fillRect(-w / 2 + padX, -h / 2 + padY, tw + 18, fSize + 12);
   ctx.fillStyle = "#F2F0EA";
-  ctx.fillText(badgeText, -w / 2 + pad + 9, -h / 2 + pad + 6);
+  ctx.fillText(badgeText, -w / 2 + padX + 9, -h / 2 + padY + 6);
 
   // Subtle REC/TAKE marker right side
   const tcText = `${localTime.toFixed(2).padStart(5, "0")}s`;
   ctx.textAlign = "right";
   const tcw = ctx.measureText(tcText).width;
   ctx.fillStyle = "rgba(9,10,12,0.58)";
-  ctx.fillRect(w / 2 - pad - tcw - 18, -h / 2 + pad, tcw + 18, fSize + 12);
+  ctx.fillRect(w / 2 - padX - tcw - 18, -h / 2 + padY, tcw + 18, fSize + 12);
   ctx.fillStyle = palette[1];
-  ctx.fillText(tcText, w / 2 - pad - 9, -h / 2 + pad + 6);
+  ctx.fillText(tcText, w / 2 - padX - 9, -h / 2 + padY + 6);
 }
 
 function drawCaptionClip(
