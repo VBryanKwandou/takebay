@@ -3,40 +3,43 @@
 **Real-time multi-agent MCP video editor, CapCut-style browser studio, AI Clipper, and Solana Devnet edit provenance.**
 
 Live URL: `https://takebay.vercel.app`
+Edge Compute Worker: `https://takebay-edge.atlasquant-edge.workers.dev`
 Repository: `https://github.com/VBryanKwandou/takebay`
 
 Takebay connects Antigravity, Claude Code, Cursor, Codex, and any MCP client directly to a live browser timeline over Streamable HTTP JSON-RPC (`POST /api/mcp`). Multiple agent cursors (`Director`, `Logger`, `Editor`, `Captioner`, `Assistant`, plus external MCP agents) edit the shared project state in real time while you watch and edit alongside them.
 
 ---
 
-## Architecture
+## Architecture (0.00s Vercel Static CDN + Cloudflare Workers & Durable Objects)
+
+All frontend routes (`/`, `/studio`, `/clipper`, `/mcp`) compile to static HTML/JS/CSS via `output: "export"` on Vercel CDN with **0 serverless functions** and **0 edge functions** (`0.00s` Vercel Active CPU time). Every `/api/*` request is rewritten at the edge to the Cloudflare Worker (`takebay-edge`), which coordinates live state inside per-room **SQLite Durable Objects (`RoomHub`)** with **Hibernatable WebSockets** (and SSE fallback) for zero-polling real-time sync.
 
 ```mermaid
 flowchart LR
-  Agents[Antigravity / Claude / Cursor / Codex] -->|Streamable HTTP JSON-RPC| MCP["/api/mcp"]
-  MCP --> Handler[mcp-handler.ts - 32 Tools]
-  Handler --> Reducer[Pure NLE Reducer - ops.ts]
-  Reducer --> Store[(Neon Postgres / Local FS)]
-  Store -->|SSE update stream| Studio[CapCut-Style Live Studio]
-  Studio -->|Optimistic Ops + Write Token| OpsAPI["/api/rooms/[roomId]/ops"]
-  OpsAPI --> Store
-  Studio -->|Browser Canvas + MediaRecorder| WebM[Local WebM Render]
-  Studio -->|FCPXML / XMEML / EDL / CapCut / OTIO| NLE[Premiere / Resolve / Avid / CapCut]
-  Studio -->|SHA-256 Memo| Solana[Solana Devnet]
+  Browser[Browser / 2GB Mobile Eco Mode] -->|Static HTML/JS/CSS - 0s CPU| VercelCDN[Vercel Static CDN]
+  VercelCDN -->|Rewrite /api/*| Worker[Cloudflare Worker: takebay-edge]
+  Agents[Antigravity / Claude / Cursor / Codex] -->|Streamable HTTP JSON-RPC| Worker
+  Worker -->|RPC| DO[(RoomHub Durable Object + SQLite)]
+  DO <-->|Hibernatable WebSocket / SSE| Browser
+  Browser -->|Canvas2D + MediaRecorder| WebM[Local WebM Render]
+  Browser -->|FCPXML / XMEML / EDL / CapCut / OTIO| NLE[Premiere / Resolve / Avid / CapCut]
+  Browser -->|SHA-256 Memo| Solana[Solana Devnet]
 ```
 
 ---
 
 ## Core Features (English)
 
-- **Universal Remote MCP Server (`/api/mcp`)**: Implements MCP `2025-03-26` Streamable HTTP with 32 tools covering project creation, sequence tabs, media registration, take logging, automated rough cuts, up to 30 ranked vertical Shorts, multicam angle switching, transcript editing, caption styling, keyframes, speed curves, color LUTs, CC0 music, live cursor telemetry, `inspect_frame` overlap checks, and NLE exports.
+- **Universal Remote MCP Server (`/api/mcp`)**: Implements MCP `2025-03-26` Streamable HTTP with 32 tools covering project creation, sequence tabs, media registration, take logging, automated rough cuts, up to 30 ranked vertical Shorts, multicam angle switching, transcript editing, caption styling, keyframes, speed curves, color LUTs, CC0 music, live cursor telemetry, `inspect_frame` overlap checks, and NLE exports. Powered by pure Web Standard TypeScript (`src/lib/engine/mcp-core.ts`) running inside Cloudflare Workers.
+- **Zero-Polling Real-Time Sync**: Each room runs in its own SQLite-backed Durable Object (`RoomHub`). Connected Studio tabs receive live updates over Hibernatable WebSockets (`wss://takebay-edge.atlasquant-edge.workers.dev/api/rooms/<roomId>/ws`) with automatic SSE fallback (`/api/rooms/<roomId>/stream`). Automatic `ping`/`pong` responses execute without waking the Durable Object.
+- **Low-Memory Eco Mode (2GB RAM Phones)**: Automatically detects constrained devices (`deviceMemory <= 3`, `hardwareConcurrency <= 4`, reduced motion, or compact width <= 500px), caps internal preview resolution (`480x270` / `306x544`), throttles playback redraws (`20fps` Studio, `15fps` landing demo), pauses off-screen/hidden canvases via `IntersectionObserver` + `visibilitychange`, drops `backdrop-blur` filters, and keeps a manual `ECO` / `HD` toggle in Studio.
 - **Legacy Stdio Bridge (`packages/mcp-bridge/takebay-mcp.mjs`)**: Zero-dependency Node 20+ CLI that forwards stdio JSON-RPC lines to any Takebay `/api/mcp` room URL.
-- **Real-Time Multi-Agent Studio (`/studio`, `/studio/[roomId]`)**:
+- **Real-Time Multi-Agent Studio (`/studio`, `/studio/<roomId>`)**:
   - CapCut-style layout: top bar, narrow icon rail, drawer panel, live `<canvas>` stage, right tabbed inspector, and multi-track timeline (`V2`, `V1`, `T1`, `FX1`, `A1`, `A2`).
-  - Live SSE synchronization (`/api/rooms/[roomId]/stream`) pushes every MCP edit straight into open browser tabs with animated cursor badges and crew activity logs.
+  - Dedicated compact mobile layout keeping the live canvas always visible above a 48px `Timeline` | `Crew & Tools` | `Inspector` switcher.
   - Drag to move, trim edges, split (`S`), delete, ripple delete, markers (`M`), lock/mute/hide tracks, magnetic snap, zoom, undo/redo (`Ctrl+Z` / `Ctrl+Shift+Z`).
-  - Built-in Edit by Talking prompt box supporting English and Indonesian commands.
-- **AI Clipper (`/clipper`)**: Scans multi-take footage, scores hooks, generates up to 30 vertical `9:16` Short candidates, and opens selected cuts as ready-to-edit sequence tabs in a live room.
+  - Built-in Edit by Talking prompt box with Web Speech API voice trigger supporting English and Indonesian commands.
+- **AI Clipper (`/clipper`)**: Scans multi-take footage (or local uploaded videos), scores hooks, generates up to 30 vertical `9:16` Short candidates, and opens selected cuts as ready-to-edit sequence tabs in a live room.
 - **6 Original CC0 Synth Tracks + 8 SFX**: Generated deterministically in pure TypeScript (`src/lib/engine/music.ts`) and played live via WebAudio API.
 - **NLE Handoff Exports**:
   - Browser-native **WebM render** (zero upload)
@@ -47,16 +50,17 @@ flowchart LR
   - **OpenTimelineIO** (`.otio`)
   - **SRT / WebVTT / Project JSON**
 - **Solana Devnet Memo Seals**: Computes canonical timeline SHA-256 hash in browser via Web Crypto and optionally writes a verifiable Memo transaction via Phantom or Solflare on Solana Devnet (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`). Private keys never touch Takebay servers.
-- **Multi-Language + Auto-Detection**: Defaults to English (`en`) and auto-detects visitor locale via `/api/locale` (`x-vercel-ip-country` and `Accept-Language`) with manual switcher for `en`, `id`, `es`, `ja`, and `de`.
+- **Multi-Language + Edge Auto-Detection**: Defaults to English (`en`) and auto-detects visitor locale via `/api/locale` (Cloudflare `request.cf.country` + `Accept-Language`) with manual switcher for `en`, `id`, `es`, `ja`, and `de`.
 
 ---
 
 ## Ringkasan Fitur (Bahasa Indonesia)
 
-- **Server MCP Remote Universal (`/api/mcp`)**: Mendukung protokol MCP `2025-03-26` Streamable HTTP dengan 32 tool untuk Antigravity, Claude Code, Cursor, dan Codex tanpa instal Python lokal.
-- **Studio Live Bergaya CapCut (`/studio`, `/studio/[roomId]`)**: Multi-track timeline (`V2`, `V1`, `T1`, `FX1`, `A1`, `A2`), keyframe, LUT warna, kurva kecepatan, efek, transisi, teks/caption, dan editor transkrip interaktif.
-- **Sinkronisasi Multi-Agen Real-Time**: Setiap panggilan MCP otomatis menggerakkan kursor agen (`Director`, `Logger`, `Editor`, `Captioner`, `Assistant`) dan memperbarui timeline browser lewat Server-Sent Events (SSE).
-- **AI Clipper (`/clipper`)**: Mengubah rekaman panjang menjadi hingga 30 kandidat video pendek vertikal `9:16` lengkap dengan skor hook.
+- **Arsitektur 0.00s CPU Vercel + Cloudflare Workers & Durable Objects**: Seluruh frontend diekspor statis (`output: "export"`) sehingga Vercel melayani file statis murni tanpa serverless/edge function (`0` function). Seluruh endpoint `/api/*` diarahkan ke Cloudflare Worker (`takebay-edge`) dengan penyimpanan **SQLite Durable Object (`RoomHub`)** dan **Hibernatable WebSocket** tanpa polling database.
+- **Mode Hemat RAM 2GB (`ECO` / `HD`)**: Deteksi otomatis perangkat hemat daya, resolusi kanvas adaptif, jeda otomatis saat kanvas tidak terlihat (`IntersectionObserver` & `visibilitychange`), tanpa `backdrop-blur`, dan tetap bisa diubah manual lewat tombol `ECO` / `HD` di Studio.
+- **Server MCP Remote Universal (`/api/mcp`)**: Mendukung protokol MCP `2025-03-26` Streamable HTTP dengan 32 tool untuk Antigravity, Claude Code, Cursor, dan Codex.
+- **Studio Live Bergaya CapCut (`/studio`, `/studio/<roomId>`)**: Multi-track timeline (`V2`, `V1`, `T1`, `FX1`, `A1`, `A2`), keyframe, LUT warna, kurva kecepatan, efek, transisi, teks/caption, editor transkrip interaktif, dan tombol suara Web Speech API.
+- **AI Clipper (`/clipper`)**: Mengubah rekaman panjang atau video lokal menjadi hingga 30 kandidat video pendek vertikal `9:16` lengkap dengan skor hook.
 - **Ekspor Lengkap**: Render WebM lokal di browser, FCPXML (DaVinci Resolve / Final Cut Pro), XMEML (Premiere Pro), CMX 3600 EDL (Avid), draft CapCut Desktop, OpenTimelineIO, SRT, WebVTT, dan JSON.
 - **Segel SHA-256 di Solana Devnet**: Verifikasi revisi timeline langsung lewat SPL Memo Program dengan wallet pengguna sendiri (Phantom / Solflare).
 
@@ -135,7 +139,7 @@ node packages/mcp-bridge/takebay-mcp.mjs "https://takebay.vercel.app/api/mcp?roo
 | timeline | `split_clip` | Blade a clip at a timestamp |
 | timeline | `delete_clip` | Remove a clip |
 | timeline | `ripple_delete` | Delete a clip and close the gap |
-| timeline | `batch_ops` | Apply an atomic array of operations in one revision |
+| timeline | `batch_ops` | Apply an atomic array of operations in one revision (max 100 ops) |
 | style | `add_captions` | Place synced captions onto `T1` |
 | style | `style_captions` | Restyle caption look, y offset, color, or casing |
 | style | `set_transform_and_keyframe` | Update transform and attach a keyframe |
@@ -160,36 +164,38 @@ node packages/mcp-bridge/takebay-mcp.mjs "https://takebay.vercel.app/api/mcp?roo
 
 ---
 
-## Local Development & Verification
+## Local Development & Deployment
 
 ```bash
+# Frontend static build & checks
 npm install
-npm run typecheck
-npm run lint
-npm test
 npm run audit:slop
+npm run typecheck
+npm test
 npm run build
-npm run start
+
+# Cloudflare Worker + Durable Object backend
+cd worker
+npx wrangler deploy
 ```
 
-### Environment Variables
+### Response Proof Headers (`/api/*`)
 
-| Variable | Required | Description |
-| --- | --- | --- |
-| `DATABASE_URL` | Production | Neon Postgres connection string for durable multi-instance room sync |
-| `POSTGRES_URL` | Optional | Fallback Postgres connection string alias |
-
-Without `DATABASE_URL`, Takebay stores rooms locally under `.data/rooms/` and broadcasts instantly via an in-process `EventEmitter`.
+- `X-Takebay-Compute: cloudflare-worker-do`
+- `X-Takebay-Storage: cloudflare-do-sqlite`
+- `X-Takebay-Worker-Ms: <ms>`
 
 ---
 
 ## Security Model
 
-- Room mutations require a 24-byte random hex `writeToken` validated with `crypto.timingSafeEqual`.
-- `GET /api/rooms/[roomId]` never returns `writeToken`.
+- Room mutations require a 24-byte random hex `writeToken` generated via Web Crypto (`crypto.getRandomValues`) and validated with constant-time XOR byte comparison.
+- `GET /api/rooms/<roomId>` never returns `writeToken`.
 - Room IDs are validated strictly against `/^[a-zA-Z0-9_-]{4,48}$/`.
+- Strict numeric validation and clamping on all MCP mutation parameters prevent `NaN`/`Infinity` or extreme out-of-range corruption.
+- Batch JSON-RPC arrays are capped at 20 requests; `batch_ops` is capped at 100 ops.
+- Parameterized SQLite queries are used for all Durable Object persistence.
 - Zero private keys or wallet secrets are accepted, stored, or logged.
-- Parameterized SQL queries are used for all Neon Postgres operations.
 
 ---
 

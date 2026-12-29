@@ -6,6 +6,7 @@ import { applyProjectOps, getActiveSequence, getSequenceDuration } from "@/lib/e
 import { interpretEditCommand, materializeShortSequence } from "@/lib/engine/automation";
 import { createStarterProject } from "@/lib/engine/sample-project";
 import { audioEngine } from "@/lib/client/audio-engine";
+import { detectEcoDevice, getPerfProfile } from "@/lib/client/device-tier";
 import { TopBar } from "./TopBar";
 import { LeftDock } from "./LeftDock";
 import { StagePlayer } from "./StagePlayer";
@@ -19,6 +20,20 @@ interface StudioWorkspaceProps {
   initialRoomId?: string;
 }
 
+const ROOM_ID_RE = /^[a-zA-Z0-9_-]{4,48}$/;
+const WORKER_WS_ORIGIN =
+  process.env.NEXT_PUBLIC_WORKER_WS_ORIGIN || "wss://takebay-edge.atlasquant-edge.workers.dev";
+
+function resolveRoomIdFromLocation(propRoomId?: string): string | null {
+  if (propRoomId && ROOM_ID_RE.test(propRoomId)) return propRoomId;
+  if (typeof window === "undefined") return null;
+  const pathMatch = window.location.pathname.match(/^\/studio\/([a-zA-Z0-9_-]{4,48})\/?$/);
+  if (pathMatch && ROOM_ID_RE.test(pathMatch[1])) return pathMatch[1];
+  const qp = new URLSearchParams(window.location.search).get("room");
+  if (qp && ROOM_ID_RE.test(qp)) return qp;
+  return null;
+}
+
 export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
   const [project, setProject] = useState<TakebayProject>(() => createStarterProject(initialRoomId ?? "local_demo"));
   const [roomId, setRoomId] = useState<string | null>(initialRoomId ?? null);
@@ -27,6 +42,7 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
   const [playheadTime, setPlayheadTime] = useState(2.2);
   const [isPlaying, setIsPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [ecoMode, setEcoMode] = useState(false);
   const [selectedClipId, setSelectedClipId] = useState<string | null>("clip_v1_2");
   const [commandBusy, setCommandBusy] = useState(false);
   const [toast, setToast] = useState<string>("");
@@ -42,35 +58,58 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
   const pendingSummaryRef = useRef<string | undefined>(undefined);
   const flushTimerRef = useRef<number | null>(null);
   const inFlightRef = useRef(false);
+  const wsUrlRef = useRef<string | null>(null);
+  const ecoModeRef = useRef(false);
+  ecoModeRef.current = ecoMode;
+
+  useEffect(() => {
+    setEcoMode(detectEcoDevice());
+    const onVisibility = () => {
+      if (document.hidden) setIsPlaying(false);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast((cur) => (cur === msg ? "" : cur)), 2600);
   }, []);
 
-  // Auto-provision a real live room when opening /studio without a roomId
+  // Resolve room from static /studio/:roomId rewrite or auto-provision a new room on Cloudflare DO
   useEffect(() => {
-    if (initialRoomId) {
+    const resolved = resolveRoomIdFromLocation(initialRoomId);
+    if (resolved) {
       let tok: string | null = null;
-      if (typeof window !== "undefined") {
-        const m = window.location.hash.match(/token=([a-zA-Z0-9]+)/);
-        if (m) {
-          tok = m[1];
-          try {
-            window.localStorage.setItem(`takebay_tok_${initialRoomId}`, tok);
-          } catch {
-            // ignore
-          }
-        } else {
-          try {
-            tok = window.localStorage.getItem(`takebay_tok_${initialRoomId}`);
-          } catch {
-            tok = null;
-          }
+      const m = window.location.hash.match(/token=([a-zA-Z0-9]+)/);
+      if (m) {
+        tok = m[1];
+        try {
+          window.localStorage.setItem(`takebay_tok_${resolved}`, tok);
+        } catch {
+          // ignore
+        }
+      } else {
+        try {
+          tok = window.localStorage.getItem(`takebay_tok_${resolved}`);
+        } catch {
+          tok = null;
         }
       }
-      setRoomId(initialRoomId);
+      setRoomId(resolved);
       setWriteToken(tok);
+      setSyncStatus("syncing");
+      void fetch(`/api/rooms/${resolved}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: { project?: TakebayProject } | null) => {
+          if (data?.project) {
+            setProject(data.project);
+            setSyncStatus("live");
+          }
+        })
+        .catch(() => {
+          setSyncStatus("local");
+        });
       return;
     }
 
@@ -82,7 +121,7 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
       body: JSON.stringify({ mode: "starter", name: "Launch Cut · Episode 12" }),
     })
       .then((r) => (r.ok ? r.json() : null))
-      .then((data: { roomId: string; writeToken: string; project?: TakebayProject } | null) => {
+      .then((data: { roomId: string; writeToken: string; wsUrl?: string; project?: TakebayProject } | null) => {
         if (cancelled || !data?.roomId) {
           if (!cancelled) setSyncStatus("local");
           return;
@@ -93,6 +132,7 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
         } catch {
           // ignore
         }
+        if (data.wsUrl) wsUrlRef.current = data.wsUrl;
         if (data.project) setProject(data.project);
         setRoomId(data.roomId);
         setWriteToken(data.writeToken);
@@ -106,14 +146,20 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
     };
   }, [initialRoomId]);
 
-  // Shared live SSE subscription for both auto-provisioned /studio and /studio/[roomId]
+  // Hibernatable WebSocket primary sync directly to Cloudflare Durable Object, with SSE fallback
   useEffect(() => {
     if (!roomId) return;
-    setSyncStatus("syncing");
-    const es = new EventSource(`/api/rooms/${roomId}/stream`);
-    const onPayload = (ev: MessageEvent) => {
+
+    let disposed = false;
+    let ws: WebSocket | null = null;
+    let es: EventSource | null = null;
+    let pingTimer: number | null = null;
+    let retryTimer: number | null = null;
+    let retryAttempt = 0;
+
+    const applyIncoming = (raw: string) => {
       try {
-        const data = JSON.parse(ev.data) as { project?: TakebayProject; revision?: number };
+        const data = JSON.parse(raw) as { project?: TakebayProject; revision?: number };
         if (!data.project) return;
         const incomingRev = data.project.revision ?? 0;
         if ((pendingOpsRef.current.length > 0 || inFlightRef.current) && incomingRev <= projectRef.current.revision) {
@@ -122,14 +168,105 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
         setProject(data.project);
         setSyncStatus("live");
       } catch {
-        // ignore parse error
+        // ignore malformed frame
       }
     };
-    es.addEventListener("sync", onPayload);
-    es.addEventListener("update", onPayload);
-    es.onerror = () => setSyncStatus("local");
+
+    const startSseFallback = () => {
+      if (disposed || es || (typeof navigator !== "undefined" && !navigator.onLine)) return;
+      es = new EventSource(`/api/rooms/${roomId}/stream`);
+      const onEv = (ev: MessageEvent) => applyIncoming(ev.data);
+      es.addEventListener("sync", onEv);
+      es.addEventListener("update", onEv);
+      es.onerror = () => {
+        setSyncStatus("local");
+      };
+    };
+
+    const connectWs = () => {
+      if (disposed) return;
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        setSyncStatus("local");
+        return;
+      }
+      setSyncStatus("syncing");
+      const targetUrl = wsUrlRef.current || `${WORKER_WS_ORIGIN}/api/rooms/${roomId}/ws`;
+      try {
+        ws = new WebSocket(targetUrl);
+      } catch {
+        startSseFallback();
+        return;
+      }
+
+      ws.onopen = () => {
+        if (disposed) return;
+        retryAttempt = 0;
+        setSyncStatus("live");
+        if (es) {
+          es.close();
+          es = null;
+        }
+        if (pingTimer !== null) window.clearInterval(pingTimer);
+        pingTimer = window.setInterval(() => {
+          if (ws && ws.readyState === WebSocket.OPEN && (typeof navigator === "undefined" || navigator.onLine)) {
+            ws.send("ping");
+          }
+        }, 25000);
+      };
+
+      ws.onmessage = (ev) => {
+        if (typeof ev.data === "string" && ev.data === "pong") return;
+        if (typeof ev.data === "string") applyIncoming(ev.data);
+      };
+
+      ws.onerror = () => {
+        if (disposed) return;
+        setSyncStatus("local");
+      };
+
+      ws.onclose = () => {
+        if (pingTimer !== null) {
+          window.clearInterval(pingTimer);
+          pingTimer = null;
+        }
+        ws = null;
+        if (disposed) return;
+        setSyncStatus("local");
+        retryAttempt += 1;
+        if (retryAttempt >= 2) {
+          startSseFallback();
+        }
+        const delayMs = Math.min(10000, 1000 * Math.pow(2, retryAttempt - 1));
+        retryTimer = window.setTimeout(connectWs, delayMs);
+      };
+    };
+
+    const onOnline = () => {
+      if (!ws && !disposed) {
+        retryAttempt = 0;
+        connectWs();
+      }
+    };
+    const onOffline = () => {
+      setSyncStatus("local");
+      if (pingTimer !== null) {
+        window.clearInterval(pingTimer);
+        pingTimer = null;
+      }
+    };
+
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    connectWs();
+
     return () => {
-      es.close();
+      disposed = true;
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      if (pingTimer !== null) window.clearInterval(pingTimer);
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      ws?.close();
+      es?.close();
     };
   }, [roomId]);
 
@@ -173,8 +310,9 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
   const dispatchOps = useCallback(
     (ops: ProjectOp[], summary?: string) => {
       if (!ops.length) return;
+      const cap = getPerfProfile(ecoModeRef.current).maxUndo;
       undoStack.current.push(projectRef.current);
-      if (undoStack.current.length > 40) undoStack.current.shift();
+      while (undoStack.current.length > cap) undoStack.current.shift();
       redoStack.current = [];
       const next = applyProjectOps(projectRef.current, ops, "human", "Studio");
       setProject(next);
@@ -245,22 +383,29 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
   const seq = getActiveSequence(project);
   const duration = getSequenceDuration(seq);
 
-  // Playback RAF loop
+  // Throttled playback RAF loop (20fps in Eco, 30fps in HD)
   useEffect(() => {
     if (!isPlaying) return;
     let raf = 0;
     let last = performance.now();
+    let accum = 0;
     const tick = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      setPlayheadTime((t) => {
-        const next = t + dt;
-        if (next >= duration) {
-          setIsPlaying(false);
-          return 0;
-        }
-        return next;
-      });
+      accum += dt;
+      const frameInterval = 1 / getPerfProfile(ecoModeRef.current).previewFps;
+      if (accum >= frameInterval) {
+        const step = accum;
+        accum = 0;
+        setPlayheadTime((t) => {
+          const next = t + step;
+          if (next >= duration) {
+            setIsPlaying(false);
+            return 0;
+          }
+          return next;
+        });
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -323,7 +468,9 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
         else handleUndo();
       } else if (e.key.toLowerCase() === "s" && !e.ctrlKey && !e.metaKey) {
         const curSeq = getActiveSequence(projectRef.current);
-        const clip = curSeq.clips.find((c) => c.id === selectedClipId) ?? curSeq.clips.find((c) => c.kind === "video" && playheadTime > c.start + 0.15 && playheadTime < c.start + c.duration - 0.15);
+        const clip =
+          curSeq.clips.find((c) => c.id === selectedClipId) ??
+          curSeq.clips.find((c) => c.kind === "video" && playheadTime > c.start + 0.15 && playheadTime < c.start + c.duration - 0.15);
         if (clip) dispatchOps([{ type: "split_clip", clipId: clip.id, atTime: playheadTime }], "Split clip");
       } else if (e.key === "Delete" || e.key === "Backspace") {
         if (selectedClipId) {
@@ -377,10 +524,12 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
           duration={duration}
           isPlaying={isPlaying}
           muted={muted}
+          ecoMode={ecoMode}
           selectedClipId={selectedClipId}
           mediaCache={mediaCache}
           onTogglePlay={() => setIsPlaying((p) => !p)}
           onToggleMute={() => setMuted((m) => !m)}
+          onToggleEco={() => setEcoMode((e) => !e)}
           onSeek={setPlayheadTime}
           onMoveSelectedOverlay={handleMoveSelectedOverlay}
         />
@@ -414,10 +563,12 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
             duration={duration}
             isPlaying={isPlaying}
             muted={muted}
+            ecoMode={ecoMode}
             selectedClipId={selectedClipId}
             mediaCache={mediaCache}
             onTogglePlay={() => setIsPlaying((p) => !p)}
             onToggleMute={() => setMuted((m) => !m)}
+            onToggleEco={() => setEcoMode((e) => !e)}
             onSeek={setPlayheadTime}
             onMoveSelectedOverlay={handleMoveSelectedOverlay}
           />

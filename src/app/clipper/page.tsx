@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Film, Scissors, Sparkles, Upload } from "lucide-react";
 import { BrandMark } from "@/components/BrandMark";
 import { createStarterProject } from "@/lib/engine/sample-project";
@@ -12,7 +11,6 @@ import { LanguageSwitcher, useLocale } from "@/lib/i18n/LocaleProvider";
 
 export default function ClipperPage() {
   const { t } = useLocale();
-  const router = useRouter();
   const [sourceUrl, setSourceUrl] = useState("");
   const [count, setCount] = useState(12);
   const [look, setLook] = useState<CaptionLook>("bold-pop");
@@ -24,6 +22,16 @@ export default function ClipperPage() {
   const [opening, setOpening] = useState(false);
   const [localAsset, setLocalAsset] = useState<MediaAsset | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const objectUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = null;
+      }
+    };
+  }, []);
 
   const buildClipperProject = (assetOverride?: MediaAsset | null) => {
     const starter = createStarterProject(
@@ -38,7 +46,12 @@ export default function ClipperPage() {
 
   const handleLocalVideo = (file: File | undefined) => {
     if (!file) return;
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlRef.current = null;
+    }
     const url = URL.createObjectURL(file);
+    objectUrlRef.current = url;
     const probe = document.createElement("video");
     probe.preload = "metadata";
     probe.onloadedmetadata = () => {
@@ -93,7 +106,7 @@ export default function ClipperPage() {
       });
       if (res.ok) {
         const data = (await res.json()) as { roomId: string; writeToken: string };
-        router.push(`/studio/${data.roomId}#token=${data.writeToken}`);
+        window.location.assign(`/studio/${data.roomId}#token=${data.writeToken}`);
       }
     } finally {
       setOpening(false);

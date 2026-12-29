@@ -456,8 +456,10 @@ export function TimelinePanel({
                   {cursorsOnTrack.map((cur) => (
                     <div
                       key={cur.id}
-                      className="pointer-events-none absolute top-0 z-30 flex items-center gap-1 transition-all duration-500 ease-out"
-                      style={{ left: Math.min(timelineWidth - 80, Math.max(0, cur.timeSec * pxPerSec)) }}
+                      className="pointer-events-none absolute top-0 left-0 z-30 flex items-center gap-1 transition-transform duration-200 ease-out will-change-transform"
+                      style={{
+                        transform: `translate3d(${Math.min(timelineWidth - 80, Math.max(0, cur.timeSec * pxPerSec)).toFixed(1)}px, 0, 0)`,
+                      }}
                     >
                       <div className="flex flex-col items-start">
                         <div

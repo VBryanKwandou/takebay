@@ -362,6 +362,7 @@ function applyGlobalEffect(
   h: number,
   clip: TimelineClip,
   globalTime: number,
+  ecoMode = false,
 ) {
   const intensity = clip.effectIntensity ?? 0.55;
   switch (clip.effectPreset) {
@@ -387,8 +388,9 @@ function applyGlobalEffect(
       break;
     }
     case "grain": {
+      const grainDots = ecoMode ? 16 : 48;
       ctx.fillStyle = `rgba(255,255,255,${(0.05 * intensity).toFixed(3)})`;
-      for (let i = 0; i < 60; i++) {
+      for (let i = 0; i < grainDots; i++) {
         const rx = ((Math.sin(globalTime * 120 + i * 71.1) + 1) / 2) * w;
         const ry = ((Math.cos(globalTime * 90 + i * 43.7) + 1) / 2) * h;
         ctx.fillRect(rx, ry, 2, 2);
@@ -412,6 +414,7 @@ export interface RenderOptions {
   timeSec: number;
   selectedClipId?: string | null;
   showSafeZone?: boolean;
+  ecoMode?: boolean;
   mediaCache?: Map<string, HTMLVideoElement | HTMLImageElement>;
 }
 
@@ -455,7 +458,7 @@ export function renderSequenceFrame(
   for (const clip of active) {
     const evalState = evaluateClipAtTime(clip, opts.timeSec);
     if (clip.kind === "effect") {
-      applyGlobalEffect(ctx, w, h, clip, opts.timeSec);
+      applyGlobalEffect(ctx, w, h, clip, opts.timeSec, Boolean(opts.ecoMode));
       continue;
     }
     if (clip.kind === "caption") {
@@ -480,7 +483,10 @@ export function renderSequenceFrame(
     ctx.rotate((evalState.rotation * Math.PI) / 180);
     ctx.scale(evalState.scale, evalState.scale);
     ctx.globalAlpha = Math.max(0, Math.min(1, evalState.opacity));
-    ctx.filter = buildCssFilter(clip);
+    const filterStr = buildCssFilter(clip);
+    if (filterStr !== "none") {
+      ctx.filter = filterStr;
+    }
 
     // Mask clipping
     if (clip.transform.mask === "circle") {

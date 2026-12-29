@@ -45,7 +45,18 @@ export default function McpHubPage() {
   const invokeTool = async () => {
     setCalling(true);
     try {
-      const parsedArgs = JSON.parse(argsJson || "{}");
+      let parsedArgs: Record<string, unknown> = {};
+      try {
+        const parsed = JSON.parse(argsJson || "{}");
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          setResponseText("Arguments must be a valid JSON object, e.g. {\"count\": 5}.");
+          return;
+        }
+        parsedArgs = parsed as Record<string, unknown>;
+      } catch {
+        setResponseText("Invalid JSON syntax in arguments. Check quotes, commas, and braces.");
+        return;
+      }
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Agent-Name": "MCP Playground" },
@@ -114,14 +125,15 @@ export default function McpHubPage() {
               {creating ? t("mcp_creating") : room ? t("mcp_new_room_btn") : t("mcp_provision_btn")}
             </button>
             {room && (
-              <Link
+              <a
                 href={room.studioUrl}
                 target="_blank"
+                rel="noopener noreferrer"
                 className="inline-flex min-h-12 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-panel)] px-4 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent)]"
               >
                 {t("nav_open_studio")}
                 <ExternalLink className="h-3.5 w-3.5" />
-              </Link>
+              </a>
             )}
           </div>
         </div>

@@ -12,7 +12,7 @@ import { LandingWorkbench } from "./LandingWorkbench";
 
 export function LandingPageClient() {
   const { t } = useLocale();
-  const [scrollTc, setScrollTc] = useState("00:00:00:00");
+  const scrollTcRef = useRef<HTMLSpanElement | null>(null);
   const [copiedTop, setCopiedTop] = useState(false);
   const [provisioned, setProvisioned] = useState<{ roomId: string; mcpUrl: string; studioUrl: string } | null>(null);
   const [creatingRoom, setCreatingRoom] = useState(false);
@@ -30,14 +30,23 @@ export function LandingPageClient() {
   const defaultMcpEndpoint = provisioned?.mcpUrl ?? `${origin}/api/mcp`;
 
   useEffect(() => {
-    const onScroll = () => {
+    let ticking = false;
+    const updateTc = () => {
+      ticking = false;
+      if (!scrollTcRef.current) return;
       const y = window.scrollY;
       const total = Math.max(1, document.body.scrollHeight - window.innerHeight);
       const sec = (y / total) * 90;
       const mm = String(Math.floor(sec / 60)).padStart(2, "0");
       const ss = String(Math.floor(sec % 60)).padStart(2, "0");
       const ff = String(Math.floor((sec - Math.floor(sec)) * 30)).padStart(2, "0");
-      setScrollTc(`00:${mm}:${ss}:${ff}`);
+      scrollTcRef.current.textContent = `00:${mm}:${ss}:${ff}`;
+    };
+    const onScroll = () => {
+      if (!ticking) {
+        ticking = true;
+        window.requestAnimationFrame(updateTc);
+      }
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
@@ -88,7 +97,7 @@ export function LandingPageClient() {
   return (
     <div className="min-h-screen bg-[var(--bg-void)] text-[var(--ink-primary)]">
       {/* Sticky Broadcast Header */}
-      <header className="sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[rgba(9,10,12,0.92)] backdrop-blur-sm">
+      <header className="sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[#090A0CF2]">
         <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-4 px-5">
           <div className="flex items-center gap-6">
             <Link href="/" className="flex items-center gap-2.5 text-base font-bold tracking-tight">
@@ -104,8 +113,8 @@ export function LandingPageClient() {
           </div>
 
           <div className="flex items-center gap-2.5">
-            <span className="hidden font-mono text-[11px] text-[var(--ink-muted)] tabular-nums lg:inline">
-              {scrollTc}
+            <span ref={scrollTcRef} className="hidden font-mono text-[11px] text-[var(--ink-muted)] tabular-nums lg:inline">
+              00:00:00:00
             </span>
             <LanguageSwitcher />
             <Link
@@ -224,10 +233,10 @@ export function LandingPageClient() {
               <div className="mb-2 flex items-center justify-between font-mono text-[11px] text-[var(--ink-muted)]">
                 <span>{t("mcp_config_label")}</span>
                 {provisioned && (
-                  <Link href={provisioned.studioUrl} className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline">
+                  <a href={provisioned.studioUrl} className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline">
                     {t("mcp_open_room")}
                     <ExternalLink className="h-3 w-3" />
-                  </Link>
+                  </a>
                 )}
               </div>
               <pre className="overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-void)] p-4 font-mono text-xs text-[var(--ink-primary)]">

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 const ROOT = process.cwd();
-const SCAN_TARGETS = ["src", "packages", "README.md"];
+const SCAN_TARGETS = ["src", "packages", "worker/src", "README.md"];
 
 const BANNED_EN = [
   "delve", "tapestry", "realm", "unlock", "elevate", "harness", "robust",
@@ -18,6 +18,7 @@ const BANNED_ID = [
 
 const BANNED_COLORS = ["#6366f1", "#8b5cf6", "#7c3aed", "#0f172a"];
 const BANNED_PLACEHOLDERS = ["TODO:", "FIXME:", "lorem ipsum"];
+const BANNED_UI_CLASSES = ["transition-all", "backdrop-blur", "font-extrabold", "font-black"];
 
 const EMOJI_RE = /[\p{Extended_Pictographic}]/u;
 
@@ -52,6 +53,15 @@ for (const file of files) {
   }
   for (const ph of BANNED_PLACEHOLDERS) {
     if (lower.includes(ph.toLowerCase())) errors.push(`${rel}: contains placeholder ${ph}`);
+  }
+
+  // UI class hygiene rules enforced across TSX components
+  if (/\.tsx$/i.test(file)) {
+    for (const cls of BANNED_UI_CLASSES) {
+      if (content.includes(cls)) {
+        errors.push(`${rel}: contains disallowed class "${cls}"`);
+      }
+    }
   }
 
   // Copy buzzwords checked inside UI/README/i18n files

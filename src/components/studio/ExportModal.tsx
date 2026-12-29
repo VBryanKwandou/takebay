@@ -97,7 +97,7 @@ export function ExportModal({ project, onClose }: ExportModalProps) {
           </div>
           {rendering && (
             <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-[var(--bg-elevated)]">
-              <div className="h-full bg-[var(--accent)] transition-all" style={{ width: `${progress}%` }} />
+              <div className="h-full bg-[var(--accent)] transition-[width] duration-150" style={{ width: `${progress}%` }} />
             </div>
           )}
         </div>

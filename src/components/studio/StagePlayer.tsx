@@ -14,6 +14,7 @@ import {
 import { CREW_COLORS, TakebayProject } from "@/lib/engine/types";
 import { getActiveSequence } from "@/lib/engine/ops";
 import { renderSequenceFrame } from "@/lib/client/compositor";
+import { getPerfProfile } from "@/lib/client/device-tier";
 
 interface StagePlayerProps {
   project: TakebayProject;
@@ -21,10 +22,12 @@ interface StagePlayerProps {
   duration: number;
   isPlaying: boolean;
   muted: boolean;
+  ecoMode: boolean;
   selectedClipId: string | null;
   mediaCache: React.MutableRefObject<Map<string, HTMLVideoElement | HTMLImageElement>>;
   onTogglePlay: () => void;
   onToggleMute: () => void;
+  onToggleEco: () => void;
   onSeek: (timeSec: number) => void;
   onMoveSelectedOverlay?: (dxNorm: number, dyNorm: number) => void;
 }
@@ -43,10 +46,12 @@ export function StagePlayer({
   duration,
   isPlaying,
   muted,
+  ecoMode,
   selectedClipId,
   mediaCache,
   onTogglePlay,
   onToggleMute,
+  onToggleEco,
   onSeek,
   onMoveSelectedOverlay,
 }: StagePlayerProps) {
@@ -61,12 +66,12 @@ export function StagePlayer({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) return;
 
-    // Render at crisp internal resolution matching sequence aspect ratio
+    const profile = getPerfProfile(ecoMode);
     const isVert = seq.height > seq.width;
-    const rw = isVert ? 540 : 960;
+    const rw = isVert ? profile.maxWidthPortrait : profile.maxWidthLandscape;
     const rh = Math.round((rw * seq.height) / seq.width);
     if (canvas.width !== rw || canvas.height !== rh) {
       canvas.width = rw;
@@ -96,9 +101,10 @@ export function StagePlayer({
       timeSec: playheadTime,
       selectedClipId,
       showSafeZone: safeZone,
+      ecoMode,
       mediaCache: mediaCache.current,
     });
-  }, [project, seq, playheadTime, selectedClipId, safeZone, mediaCache]);
+  }, [project, seq, playheadTime, selectedClipId, safeZone, ecoMode, mediaCache]);
 
   const handleFullscreen = () => {
     if (!wrapRef.current) return;
@@ -142,7 +148,7 @@ export function StagePlayer({
           {/* Floating live agent cursor inside stage when active */}
           {stageCursor && (
             <div
-              className="pointer-events-none absolute z-20 flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#090A0C] transition-all duration-300"
+              className="pointer-events-none absolute z-20 flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#090A0C] transition-transform duration-200"
               style={{
                 left: `${Math.min(72, Math.max(8, (stageCursor.stageX ?? 0.65) * 100))}%`,
                 top: `${seq.height > seq.width ? 89 : Math.min(82, Math.max(10, (stageCursor.stageY ?? 0.72) * 100))}%`,
@@ -202,6 +208,19 @@ export function StagePlayer({
         </div>
 
         <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onToggleEco}
+            aria-label={ecoMode ? "Switch to HD preview" : "Switch to Eco preview"}
+            title={ecoMode ? "Eco mode (low memory/CPU)" : "HD preview"}
+            className={`h-7 rounded border px-1.5 font-mono text-[10px] font-semibold ${
+              ecoMode
+                ? "border-[var(--accent)] bg-[var(--bg-elevated)] text-[var(--accent)]"
+                : "border-[var(--border-hairline)] bg-[var(--bg-base)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+            }`}
+          >
+            {ecoMode ? "ECO" : "HD"}
+          </button>
           <button
             type="button"
             onClick={() => setSafeZone((v) => !v)}
