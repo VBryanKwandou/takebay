@@ -22,6 +22,7 @@ import {
   ProjectOp,
   TakebayProject,
   TimelineClip,
+  cloneClipDefaults,
   createDefaultTracks,
   genId,
 } from "@/lib/engine/types";
@@ -493,6 +494,41 @@ export function TimelinePanel({
           >
             <div className="absolute -top-0.5 -left-1.5 h-3 w-3 rotate-45 rounded-[1px] bg-[var(--accent)]" />
           </div>
+
+          {seq.clips.length === 0 && (
+            <div className="sticky left-0 flex w-full items-center justify-center gap-3 px-4 py-6 text-xs text-[var(--ink-secondary)]">
+              <span>No clips on this sequence yet.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const v1 = seq.tracks.find((t) => t.kind === "video") ?? seq.tracks[0];
+                  const sampleAsset = project.assets[0];
+                  onDispatch(
+                    [
+                      {
+                        type: "add_clip",
+                        clip: cloneClipDefaults({
+                          id: genId("clip"),
+                          trackId: v1.id,
+                          kind: "video",
+                          name: sampleAsset?.name ?? "S351.MOV",
+                          assetId: sampleAsset?.id,
+                          src: sampleAsset?.src ?? "procedural://cam-a",
+                          start: 0,
+                          duration: Math.min(6, sampleAsset?.duration ?? 6),
+                          colorTag: "#26A9E0",
+                        }),
+                      },
+                    ],
+                    "Added sample take",
+                  );
+                }}
+                className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent)]"
+              >
+                Add sample take
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </section>

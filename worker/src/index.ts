@@ -172,6 +172,7 @@ interface RoomStateRow {
 
 export class RoomHub extends DurableObject<Env> {
   private sseListeners = new Set<(chunk: Uint8Array) => void>();
+  private cached: RoomRecordLike | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -201,6 +202,7 @@ export class RoomHub extends DurableObject<Env> {
   }
 
   private readRow(): RoomRecordLike | null {
+    if (this.cached) return this.cached;
     const rows = this.ctx.storage.sql
       .exec<RoomStateRow>(
         "SELECT room_id, write_token, revision, project_json, updated_at FROM room_state WHERE id = 1 LIMIT 1",
@@ -208,13 +210,14 @@ export class RoomHub extends DurableObject<Env> {
       .toArray();
     if (!rows.length) return null;
     const row = rows[0];
-    return {
+    this.cached = {
       roomId: row.room_id,
       writeToken: row.write_token,
       revision: Number(row.revision),
       project: JSON.parse(row.project_json) as TakebayProject,
       updatedAt: Number(row.updated_at),
     };
+    return this.cached;
   }
 
   private broadcast(eventType: "sync" | "update", rec: RoomRecordLike): void {
@@ -277,6 +280,7 @@ export class RoomHub extends DurableObject<Env> {
       project,
       updatedAt: now,
     };
+    this.cached = record;
     return record;
   }
 
@@ -313,9 +317,11 @@ export class RoomHub extends DurableObject<Env> {
       eventSummary,
       now,
     );
-    this.ctx.storage.sql.exec(
-      "DELETE FROM room_events WHERE id NOT IN (SELECT id FROM room_events ORDER BY id DESC LIMIT 200)",
-    );
+    if (nextProject.revision % 25 === 0) {
+      this.ctx.storage.sql.exec(
+        "DELETE FROM room_events WHERE id NOT IN (SELECT id FROM room_events ORDER BY id DESC LIMIT 200)",
+      );
+    }
 
     const updated: RoomRecordLike = {
       roomId: existing.roomId,
@@ -324,8 +330,101 @@ export class RoomHub extends DurableObject<Env> {
       project: nextProject,
       updatedAt: now,
     };
+    this.cached = updated;
     this.broadcast("update", updated);
     return updated;
+  }
+
+  async authorizedOps(
+    suppliedToken: string | null,
+    ops: ProjectOp[],
+    actor: AgentRole,
+    agentName: string,
+    summary?: string,
+  ): Promise<{ status: 200 | 401 | 404; record?: RoomRecordLike; error?: string }> {
+    const existing = this.readRow();
+    if (!existing) return { status: 404, error: "Room not found" };
+    if (!verifyWriteToken(existing.writeToken, suppliedToken)) {
+      return { status: 401, error: "Invalid write token" };
+    }
+    if (!ops.length) return { status: 200, record: existing };
+    const updated = await this.applyOps(ops, actor, agentName, summary);
+    return { status: 200, record: updated };
+  }
+
+  async authorizedCommand(
+    suppliedToken: string | null,
+    prompt: string,
+  ): Promise<{
+    status: 200 | 401 | 404;
+    record?: RoomRecordLike;
+    reply?: string;
+    crewStepsAdded?: number;
+    error?: string;
+  }> {
+    const existing = this.readRow();
+    if (!existing) return { status: 404, error: "Room not found" };
+    if (!verifyWriteToken(existing.writeToken, suppliedToken)) {
+      return { status: 401, error: "Invalid write token" };
+    }
+    const plan = interpretEditCommand(existing.project, prompt);
+    const updated = await this.applyOps(plan.ops, "director", "Director", plan.summary);
+    return {
+      status: 200,
+      record: updated,
+      reply: plan.reply,
+      crewStepsAdded: plan.crewSteps.length,
+    };
+  }
+
+  async authorizedCursor(
+    suppliedToken: string | null,
+    cursor: AgentCursor,
+  ): Promise<{ status: 200 | 401 | 404; revision?: number; error?: string }> {
+    const existing = this.readRow();
+    if (!existing) return { status: 404, error: "Room not found" };
+    if (!verifyWriteToken(existing.writeToken, suppliedToken)) {
+      return { status: 401, error: "Invalid write token" };
+    }
+    const safeCursor: AgentCursor = {
+      ...cursor,
+      id: String(cursor.id).slice(0, 32),
+      label: String(cursor.label || "Agent").slice(0, 28),
+      timeSec: Math.max(0, Math.min(3600, cursor.timeSec)),
+      statusText: String(cursor.statusText || "Active").slice(0, 28),
+      updatedAt: Date.now(),
+    };
+    const updated = await this.applyOps(
+      [{ type: "move_cursor", cursor: safeCursor }],
+      safeCursor.role,
+      safeCursor.label,
+      "Cursor moved",
+    );
+    return { status: 200, revision: updated.revision };
+  }
+
+  async exportFormatted(
+    format: ExportFormat,
+    sequenceId?: string,
+  ): Promise<{
+    status: 200 | 404;
+    filename?: string;
+    mime?: string;
+    content?: string;
+    hash?: string;
+    error?: string;
+  }> {
+    const existing = this.readRow();
+    if (!existing) return { status: 404, error: "Room not found" };
+    const out = runExport(existing.project, format, sequenceId);
+    const hash = await sha256Hex(out.content);
+    return {
+      status: 200,
+      filename: out.filename,
+      mime: out.mime,
+      content: out.content,
+      hash,
+    };
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -507,6 +606,7 @@ const worker = {
           },
           200,
           startedAt,
+          { "Cache-Control": "public, max-age=60" },
         );
       }
 
@@ -612,9 +712,6 @@ const worker = {
         }
 
         if (subRoute === "ops" && method === "POST") {
-          const room = await stub.getRoomState();
-          if (!room) return jsonResp({ error: "Room not found" }, 404, startedAt);
-
           let body: {
             ops?: ProjectOp[];
             token?: string;
@@ -629,10 +726,6 @@ const worker = {
           }
 
           const supplied = extractToken(request, url, body?.token);
-          if (!verifyWriteToken(room.writeToken, supplied)) {
-            return jsonResp({ error: "Invalid write token" }, 401, startedAt);
-          }
-
           const rawOps = Array.isArray(body?.ops) ? body.ops : [];
           const ops = rawOps
             .slice(0, 100)
@@ -640,27 +733,24 @@ const worker = {
               (op): op is ProjectOp =>
                 Boolean(op) && typeof op === "object" && !Array.isArray(op) && typeof (op as { type?: unknown }).type === "string",
             );
-          if (!ops.length) {
-            return jsonResp(sanitizeRoom(room), 200, startedAt);
-          }
-
           const actor: AgentRole =
             body.actor && VALID_ACTORS.has(body.actor as AgentRole)
               ? (body.actor as AgentRole)
               : "human";
-          const updated = await stub.applyOps(
+          const res = await stub.authorizedOps(
+            supplied,
             ops,
             actor,
             String(body.agentName || "Studio").slice(0, 28),
             typeof body.summary === "string" ? body.summary.slice(0, 120) : undefined,
           );
-          return jsonResp(sanitizeRoom(updated), 200, startedAt);
+          if (res.status !== 200 || !res.record) {
+            return jsonResp({ error: res.error || "Request failed" }, res.status, startedAt);
+          }
+          return jsonResp(sanitizeRoom(res.record), 200, startedAt);
         }
 
         if (subRoute === "command" && method === "POST") {
-          const room = await stub.getRoomState();
-          if (!room) return jsonResp({ error: "Room not found" }, 404, startedAt);
-
           let body: { prompt?: string; token?: string };
           try {
             body = (await request.json()) as typeof body;
@@ -669,22 +759,20 @@ const worker = {
           }
 
           const supplied = extractToken(request, url, body?.token);
-          if (!verifyWriteToken(room.writeToken, supplied)) {
-            return jsonResp({ error: "Invalid write token" }, 401, startedAt);
-          }
-
           const prompt = String(body?.prompt ?? "").trim().slice(0, 500);
           if (!prompt) {
             return jsonResp({ error: "Prompt is required" }, 400, startedAt);
           }
 
-          const plan = interpretEditCommand(room.project, prompt);
-          const updated = await stub.applyOps(plan.ops, "director", "Director", plan.summary);
+          const res = await stub.authorizedCommand(supplied, prompt);
+          if (res.status !== 200 || !res.record) {
+            return jsonResp({ error: res.error || "Request failed" }, res.status, startedAt);
+          }
           return jsonResp(
             {
-              ...sanitizeRoom(updated),
-              reply: plan.reply,
-              crewStepsAdded: plan.crewSteps.length,
+              ...sanitizeRoom(res.record),
+              reply: res.reply,
+              crewStepsAdded: res.crewStepsAdded,
             },
             200,
             startedAt,
@@ -692,9 +780,6 @@ const worker = {
         }
 
         if (subRoute === "cursor" && method === "POST") {
-          const room = await stub.getRoomState();
-          if (!room) return jsonResp({ error: "Room not found" }, 404, startedAt);
-
           let body: { token?: string; cursor?: AgentCursor };
           try {
             body = (await request.json()) as typeof body;
@@ -703,35 +788,18 @@ const worker = {
           }
 
           const supplied = extractToken(request, url, body?.token);
-          if (!verifyWriteToken(room.writeToken, supplied)) {
-            return jsonResp({ error: "Invalid write token" }, 401, startedAt);
-          }
-
           if (!body?.cursor?.id || !Number.isFinite(body.cursor.timeSec)) {
             return jsonResp({ error: "Missing valid cursor payload" }, 400, startedAt);
           }
 
-          const safeCursor: AgentCursor = {
-            ...body.cursor,
-            id: String(body.cursor.id).slice(0, 32),
-            label: String(body.cursor.label || "Agent").slice(0, 28),
-            timeSec: Math.max(0, Math.min(3600, body.cursor.timeSec)),
-            statusText: String(body.cursor.statusText || "Active").slice(0, 28),
-            updatedAt: Date.now(),
-          };
-          const updated = await stub.applyOps(
-            [{ type: "move_cursor", cursor: safeCursor }],
-            safeCursor.role,
-            safeCursor.label,
-            "Cursor moved",
-          );
-          return jsonResp({ revision: updated.revision, ok: true }, 200, startedAt);
+          const res = await stub.authorizedCursor(supplied, body.cursor);
+          if (res.status !== 200) {
+            return jsonResp({ error: res.error || "Request failed" }, res.status, startedAt);
+          }
+          return jsonResp({ revision: res.revision, ok: true }, 200, startedAt);
         }
 
         if (subRoute === "export" && method === "POST") {
-          const room = await stub.getRoomState();
-          if (!room) return jsonResp({ error: "Room not found" }, 404, startedAt);
-
           const body = (await request.json().catch(() => ({}))) as {
             format?: string;
             sequenceId?: string;
@@ -741,17 +809,22 @@ const worker = {
             return jsonResp({ error: `Unsupported export format: ${String(body.format)}` }, 400, startedAt);
           }
 
-          const out = runExport(room.project, rawFmt, typeof body.sequenceId === "string" ? body.sequenceId : undefined);
-          const hash = await sha256Hex(out.content);
+          const res = await stub.exportFormatted(
+            rawFmt,
+            typeof body.sequenceId === "string" ? body.sequenceId : undefined,
+          );
+          if (res.status !== 200 || res.content === undefined) {
+            return jsonResp({ error: res.error || "Room not found" }, 404, startedAt);
+          }
           const headers = attachProofHeaders(
             new Headers({
-              "Content-Type": `${out.mime}; charset=utf-8`,
-              "Content-Disposition": `attachment; filename="${out.filename}"`,
-              "X-Takebay-SHA256": hash,
+              "Content-Type": `${res.mime}; charset=utf-8`,
+              "Content-Disposition": `attachment; filename="${res.filename}"`,
+              "X-Takebay-SHA256": res.hash || "",
             }),
             startedAt,
           );
-          return new Response(out.content, { status: 200, headers });
+          return new Response(res.content, { status: 200, headers });
         }
 
         return jsonResp({ error: "Not found" }, 404, startedAt);
@@ -786,6 +859,7 @@ const worker = {
             },
             200,
             startedAt,
+            { "Cache-Control": "public, max-age=60" },
           );
         }
 

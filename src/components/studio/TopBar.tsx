@@ -142,7 +142,7 @@ export function TopBar({
         <button
           type="button"
           onClick={onOpenMcp}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent)]"
+          className="inline-flex h-10 md:h-8 items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent)]"
         >
           <Plug className="h-3.5 w-3.5 text-[var(--crew-logger)]" />
           <span className="hidden sm:inline">{t("studio_mcp")}</span>
@@ -162,7 +162,7 @@ export function TopBar({
         <button
           type="button"
           onClick={onOpenExport}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
+          className="inline-flex h-10 md:h-8 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
         >
           <Download className="h-3.5 w-3.5" />
           <span>{t("studio_export")}</span>

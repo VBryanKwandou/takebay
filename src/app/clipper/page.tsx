@@ -20,6 +20,7 @@ export default function ClipperPage() {
   });
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [opening, setOpening] = useState(false);
+  const [openError, setOpenError] = useState("");
   const [localAsset, setLocalAsset] = useState<MediaAsset | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
@@ -98,6 +99,7 @@ export default function ClipperPage() {
 
   const handleOpenStudio = async () => {
     setOpening(true);
+    setOpenError("");
     try {
       const res = await fetch("/api/rooms", {
         method: "POST",
@@ -107,7 +109,11 @@ export default function ClipperPage() {
       if (res.ok) {
         const data = (await res.json()) as { roomId: string; writeToken: string };
         window.location.assign(`/studio/${data.roomId}#token=${data.writeToken}`);
+      } else {
+        setOpenError("Could not create a live Studio room. Retry when connected.");
       }
+    } catch {
+      setOpenError("Offline or connection failed. Check your network and retry.");
     } finally {
       setOpening(false);
     }
@@ -154,6 +160,12 @@ export default function ClipperPage() {
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
+
+        {openError && (
+          <p role="alert" className="mb-4 rounded-md border border-[var(--danger)]/40 bg-[var(--bg-panel)] px-3 py-2 text-xs text-[var(--danger)]">
+            {openError}
+          </p>
+        )}
 
         <input
           ref={fileRef}

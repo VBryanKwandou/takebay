@@ -173,7 +173,7 @@ export function StagePlayer({
       </div>
 
       {/* Transport bar */}
-      <div className="flex h-11 shrink-0 items-center justify-between border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3">
+      <div className="flex h-12 md:h-11 shrink-0 items-center justify-between border-t border-[var(--border-hairline)] bg-[var(--bg-panel)] px-3">
         <div className="font-mono text-xs tabular-nums">
           <span className="font-semibold text-[var(--ink-primary)]">{fmtTimecode(playheadTime, seq.fps)}</span>
           <span className="mx-1.5 text-[var(--ink-muted)]">/</span>
@@ -185,7 +185,7 @@ export function StagePlayer({
             type="button"
             onClick={() => onSeek(0)}
             aria-label="Jump to start"
-            className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--ink-primary)]"
+            className="flex h-10 w-10 md:h-8 md:w-8 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--ink-primary)]"
           >
             <SkipBack className="h-4 w-4" />
           </button>
@@ -193,7 +193,7 @@ export function StagePlayer({
             type="button"
             onClick={onTogglePlay}
             aria-label={isPlaying ? "Pause" : "Play"}
-            className="flex h-8 w-10 items-center justify-center rounded-md bg-[var(--accent)] text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
+            className="flex h-10 w-11 md:h-8 md:w-10 items-center justify-center rounded-md bg-[var(--accent)] text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
           >
             {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
           </button>
@@ -201,7 +201,7 @@ export function StagePlayer({
             type="button"
             onClick={() => onSeek(duration)}
             aria-label="Jump to end"
-            className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--ink-primary)]"
+            className="flex h-10 w-10 md:h-8 md:w-8 items-center justify-center rounded-md text-[var(--ink-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--ink-primary)]"
           >
             <SkipForward className="h-4 w-4" />
           </button>

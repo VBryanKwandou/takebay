@@ -16,6 +16,7 @@ export function LandingPageClient() {
   const [copiedTop, setCopiedTop] = useState(false);
   const [provisioned, setProvisioned] = useState<{ roomId: string; mcpUrl: string; studioUrl: string } | null>(null);
   const [creatingRoom, setCreatingRoom] = useState(false);
+  const [provisionError, setProvisionError] = useState("");
   const [sigInput, setSigInput] = useState("");
   const [localFileHash, setLocalFileHash] = useState<{ name: string; hash: string } | null>(null);
   const [verifyRes, setVerifyRes] = useState<VerifyResult | null>(null);
@@ -60,6 +61,7 @@ export function LandingPageClient() {
 
   const handleProvision = async () => {
     setCreatingRoom(true);
+    setProvisionError("");
     try {
       const res = await fetch("/api/rooms", {
         method: "POST",
@@ -69,7 +71,11 @@ export function LandingPageClient() {
       if (res.ok) {
         const data = (await res.json()) as { roomId: string; mcpUrl: string; studioUrl: string };
         setProvisioned(data);
+      } else {
+        setProvisionError("Could not reach edge room service. Try again in a moment.");
       }
+    } catch {
+      setProvisionError("Offline or connection failed. Check your network and retry.");
     } finally {
       setCreatingRoom(false);
     }
@@ -119,7 +125,7 @@ export function LandingPageClient() {
             <LanguageSwitcher />
             <Link
               href="/studio"
-              className="inline-flex h-10 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
+              className="inline-flex min-h-11 md:h-10 md:min-h-0 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
             >
               <span>{t("nav_open_studio")}</span>
               <ArrowRight className="h-3.5 w-3.5" />
@@ -182,7 +188,7 @@ export function LandingPageClient() {
             <div className="mt-8 overflow-hidden rounded-[14px] border border-[var(--border-strong)] bg-black">
               <video
                 controls
-                preload="metadata"
+                preload="none"
                 playsInline
                 poster="/media/walkthrough-poster.jpg"
                 className="aspect-video w-full"
@@ -227,6 +233,11 @@ export function LandingPageClient() {
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
+              {provisionError && (
+                <p role="alert" className="mt-3 text-xs text-[var(--danger)]">
+                  {provisionError}
+                </p>
+              )}
             </div>
 
             <div className="rounded-[14px] border border-[var(--border-hairline)] bg-[var(--bg-panel)] p-5">

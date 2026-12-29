@@ -35,9 +35,25 @@ export function LocaleProvider({ children }: { children: React.ReactNode }) {
     }
 
     let cancelled = false;
-    fetch("/api/locale")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { locale?: Locale; source?: string } | null) => {
+    const workerOrigin =
+      process.env.NEXT_PUBLIC_WORKER_ORIGIN || "https://takebay-edge.atlasquant-edge.workers.dev";
+    const fetchLocale = async () => {
+      try {
+        const direct = await fetch(`${workerOrigin}/api/locale`);
+        if (direct.ok) return (await direct.json()) as { locale?: Locale; source?: string };
+      } catch {
+        // Fallback to relative rewrite endpoint
+      }
+      try {
+        const fallback = await fetch("/api/locale");
+        if (fallback.ok) return (await fallback.json()) as { locale?: Locale; source?: string };
+      } catch {
+        // Keep English default
+      }
+      return null;
+    };
+    void fetchLocale()
+      .then((data) => {
         if (cancelled || !data) return;
         let next: Locale = data.locale && data.locale in DICTIONARIES ? data.locale : "en";
         let src = data.source ?? "default";
@@ -104,7 +120,7 @@ export function LanguageSwitcher({ className }: { className?: string }) {
       onChange={(e) => setLocale(e.target.value as Locale)}
       className={
         className ??
-        "h-8 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 font-mono text-xs text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
+        "min-h-11 h-11 md:h-9 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-panel)] px-2 font-mono text-xs text-[var(--ink-primary)] hover:border-[var(--border-strong)]"
       }
     >
       {codes.map((c) => (

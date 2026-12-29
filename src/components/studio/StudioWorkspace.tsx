@@ -39,6 +39,8 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
   const [roomId, setRoomId] = useState<string | null>(initialRoomId ?? null);
   const [writeToken, setWriteToken] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<"live" | "syncing" | "local">("local");
+  const [roomNotice, setRoomNotice] = useState<"none" | "not_found" | "offline">("none");
+  const [provisioningNew, setProvisioningNew] = useState(false);
   const [playheadTime, setPlayheadTime] = useState(2.2);
   const [isPlaying, setIsPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -76,6 +78,46 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
     window.setTimeout(() => setToast((cur) => (cur === msg ? "" : cur)), 2600);
   }, []);
 
+  const provisionLiveRoom = useCallback(async () => {
+    setProvisioningNew(true);
+    setSyncStatus("syncing");
+    try {
+      const r = await fetch("/api/rooms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "starter", name: projectRef.current.name || "Launch Cut · Episode 12" }),
+      });
+      if (!r.ok) {
+        setSyncStatus("local");
+        setRoomNotice(typeof navigator !== "undefined" && !navigator.onLine ? "offline" : "not_found");
+        return;
+      }
+      const data = (await r.json()) as {
+        roomId: string;
+        writeToken: string;
+        wsUrl?: string;
+        project?: TakebayProject;
+      };
+      try {
+        window.localStorage.setItem(`takebay_tok_${data.roomId}`, data.writeToken);
+        window.history.replaceState(null, "", `/studio/${data.roomId}#token=${data.writeToken}`);
+      } catch {
+        // ignore
+      }
+      if (data.wsUrl) wsUrlRef.current = data.wsUrl;
+      if (data.project) setProject(data.project);
+      setRoomId(data.roomId);
+      setWriteToken(data.writeToken);
+      setRoomNotice("none");
+      showToast("Connected to new live room");
+    } catch {
+      setSyncStatus("local");
+      setRoomNotice("offline");
+    } finally {
+      setProvisioningNew(false);
+    }
+  }, [showToast]);
+
   // Resolve room from static /studio/:roomId rewrite or auto-provision a new room on Cloudflare DO
   useEffect(() => {
     const resolved = resolveRoomIdFromLocation(initialRoomId);
@@ -100,15 +142,25 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
       setWriteToken(tok);
       setSyncStatus("syncing");
       void fetch(`/api/rooms/${resolved}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data: { project?: TakebayProject } | null) => {
+        .then(async (r) => {
+          if (r.status === 404) {
+            setSyncStatus("local");
+            setRoomNotice("not_found");
+            return null;
+          }
+          if (!r.ok) return null;
+          return (await r.json()) as { project?: TakebayProject };
+        })
+        .then((data) => {
           if (data?.project) {
             setProject(data.project);
             setSyncStatus("live");
+            setRoomNotice("none");
           }
         })
         .catch(() => {
           setSyncStatus("local");
+          if (typeof navigator !== "undefined" && !navigator.onLine) setRoomNotice("offline");
         });
       return;
     }
@@ -242,6 +294,7 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
     };
 
     const onOnline = () => {
+      setRoomNotice((cur) => (cur === "offline" ? "none" : cur));
       if (!ws && !disposed) {
         retryAttempt = 0;
         connectWs();
@@ -249,6 +302,7 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
     };
     const onOffline = () => {
       setSyncStatus("local");
+      setRoomNotice((cur) => (cur === "not_found" ? cur : "offline"));
       if (pingTimer !== null) {
         window.clearInterval(pingTimer);
         pingTimer = null;
@@ -503,6 +557,29 @@ export function StudioWorkspace({ initialRoomId }: StudioWorkspaceProps) {
         onOpenSeal={() => setModal("seal")}
         onOpenExport={() => setModal("export")}
       />
+
+      {roomNotice !== "none" && (
+        <div
+          role="status"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
+        >
+          <span>
+            {roomNotice === "not_found"
+              ? "Room not found — editing locally."
+              : "Offline — edits saved in this tab until reconnected."}
+          </span>
+          {roomNotice === "not_found" && (
+            <button
+              type="button"
+              disabled={provisioningNew}
+              onClick={() => void provisionLiveRoom()}
+              className="rounded bg-[var(--accent)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-50"
+            >
+              {provisioningNew ? "Creating..." : "Create live room"}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Desktop CapCut 4-zone layout (md+) */}
       <div className="hidden min-h-0 flex-1 overflow-hidden md:flex">
